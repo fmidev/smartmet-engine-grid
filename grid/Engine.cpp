@@ -617,6 +617,13 @@ void Engine::init()
         AdminRequestAccess::Public,
         std::bind(&Engine::requestGridParameterInfo, this, std::placeholders::_2),
         "Grid parameters");
+
+      reactor->addAdminTableRequestHandler(
+        this,
+        "gridmappingupdates",
+        AdminRequestAccess::Public,
+        std::bind(&Engine::requestGridMappingUpdates, this, std::placeholders::_2),
+        "Parameter mappings in the automatically updated mapping files");
     }
 
     startUpdateProcessing();
@@ -4973,6 +4980,55 @@ try
   auto producer = theRequest.getParameter("producer");
   auto producerInfo = getParameterInfo(producer);
   return producerInfo;
+}
+catch (...)
+{
+  throw Fmi::Exception(BCP, "Operation failed!");
+}
+
+
+/*! \brief Engine: The lines of the automatically updated mapping files (mappingUpdateFile).
+
+    The files are written on the server's local disk when the content has parameters the
+    configured mapping files do not map. Configuration tools read them from here to merge the
+    new mappings into the configuration. Optional parameter: type=fmi|newbase|netCdf.
+*/
+
+ContentTable Engine::requestGridMappingUpdates(const Spine::HTTP::Request &theRequest) const
+try
+{
+  auto type = theRequest.getParameter("type");
+
+  Spine::TableFormatter::Names headers{"#", "Type", "File", "Line"};
+  std::unique_ptr<Spine::Table> resultTable(new Spine::Table);
+  resultTable->setNames(headers);
+  resultTable->setTitle("Parameter mapping updates");
+
+  const std::pair<const char*, const std::string*> files[] = {
+      {"fmi", &mParameterMappingDefinitions_autoFile_fmi},
+      {"newbase", &mParameterMappingDefinitions_autoFile_newbase},
+      {"netCdf", &mParameterMappingDefinitions_autoFile_netCdf}};
+
+  uint row = 0;
+  for (const auto& f : files)
+  {
+    if (f.second->empty() || (type && strcasecmp(type->c_str(), f.first) != 0))
+      continue;
+
+    std::ifstream in(*f.second);
+    std::string line;
+    while (std::getline(in, line))
+    {
+      if (line.empty() || line[0] == '#')
+        continue;
+      resultTable->set(0, row, std::to_string(row + 1));
+      resultTable->set(1, row, f.first);
+      resultTable->set(2, row, *f.second);
+      resultTable->set(3, row, line);
+      row++;
+    }
+  }
+  return resultTable;
 }
 catch (...)
 {

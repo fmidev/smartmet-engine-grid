@@ -128,6 +128,8 @@ rm -rf $RPM_BUILD_ROOT
 * Wed Nov 11 2026 Mika Heiskanen <mika.heiskanen@fmi.fi> - 26.11.11-2.fmi
 - Added a schema of the configuration settings, installed as
   config-schema/engines.grid.json
+- New admin request what=gridmappingupdates returns the lines of the automatically updated
+  mapping files, so that configuration tools can merge them into the mapping files
 
 * Wed Nov 11 2026 Mika Heiskanen <mika.heiskanen@fmi.fi> - 26.11.11-1.fmi
 - Fixed typos in messages and comments
