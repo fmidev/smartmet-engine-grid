@@ -4240,7 +4240,7 @@ void Engine::writeMappingLine(std::ofstream& file,
         file << ";;";
       }
     }
-    if (sourceParameterKeyType == T::ParamKeyTypeValue::NETCDF_NAME)
+    else if (sourceParameterKeyType == T::ParamKeyTypeValue::NETCDF_NAME)
     {
       Identification::FmiParameterId_netCdf paramMapping;
       if (Identification::gridDef.getNetCdfParameterMappingByFmiId(paramDef.mFmiParameterId, paramMapping))

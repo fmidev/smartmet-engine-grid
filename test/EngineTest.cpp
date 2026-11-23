@@ -60,6 +60,7 @@ class TestEngine : public GridEngine
 {
  public:
   explicit TestEngine(const char *configFile) : GridEngine(configFile) {}
+  using GridEngine::writeMappingLine;
   using GridEngine::init;
   using GridEngine::applyBrowserConfiguration;
   using GridEngine::shutdown;
@@ -476,6 +477,43 @@ BOOST_AUTO_TEST_CASE(parameter_string_of_aliases_without_mapping)
         BOOST_TEST_REQUIRE(w.engine->executeQuery(query) == 0);
         BOOST_TEST_REQUIRE(query.mQueryParameterList.size() == 1U);
         BOOST_TEST(query.mQueryParameterList[0].mValueList.size() == 4U);
+      });
+}
+
+// An automatically generated mapping line has the same fields for all source parameter key
+// types: 8 identification fields, 3 interpolation methods, group flags, search flag, the two
+// conversion functions and the default precision. A newbase source got two extra empty fields
+// before the precision.
+BOOST_AUTO_TEST_CASE(generated_mapping_line_fields)
+{
+  requireFixture(CONFIG);
+  requireFixture(PAL);
+  withFmiErrors(
+      []
+      {
+        auto &w = theWorld();
+
+        auto line = [&w](T::ParamKeyType sourceKeyType)
+        {
+          const std::string path = w.dir + "/mapping_line.csv";
+          std::vector<std::string> pl{PRODUCER, "T-K", "2", "T-K", "5900", "1", "6"};
+          {
+            std::ofstream out(path);
+            w.engine->writeMappingLine(out, pl, "2", 'E', sourceKeyType, T::ParamKeyTypeValue::FMI_NAME);
+          }
+          std::ifstream in(path);
+          std::string text;
+          std::getline(in, text);
+          return text;
+        };
+
+        const auto fmi = line(T::ParamKeyTypeValue::FMI_NAME);
+        const auto newbase = line(T::ParamKeyTypeValue::NEWBASE_ID);
+        const auto netcdf = line(T::ParamKeyTypeValue::NETCDF_NAME);
+
+        BOOST_TEST(std::count(fmi.begin(), fmi.end(), ';') == 16, "FMI source: " << fmi);
+        BOOST_TEST(std::count(newbase.begin(), newbase.end(), ';') == 16, "newbase source: " << newbase);
+        BOOST_TEST(std::count(netcdf.begin(), netcdf.end(), ';') == 16, "NetCDF source: " << netcdf);
       });
 }
 
