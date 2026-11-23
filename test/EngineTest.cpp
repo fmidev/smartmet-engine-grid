@@ -60,6 +60,7 @@ class TestEngine : public GridEngine
   explicit TestEngine(const char *configFile) : GridEngine(configFile) {}
   using GridEngine::init;
   using GridEngine::shutdown;
+  using GridEngine::countGenerationGeometries;
 };
 
 void writeFile(const std::string &path, const std::string &contents)
@@ -331,6 +332,25 @@ BOOST_AUTO_TEST_CASE(content_tables)
         BOOST_TEST(producers.get() != nullptr);
         auto generations = w.engine->getGenerationInfo(std::optional<std::string>(PRODUCER), "iso");
         BOOST_TEST(generations.get() != nullptr);
+      });
+}
+
+// An empty item in a line of the producer status file is not a producer
+BOOST_AUTO_TEST_CASE(empty_producer_status_item)
+{
+  requireFixture(CONFIG);
+  requireFixture(PAL);
+  withFmiErrors(
+      []
+      {
+        auto &w = theWorld();
+        auto contentServer = w.engine->getContentServer_sptr();
+        BOOST_TEST_REQUIRE(contentServer.get() != nullptr);
+
+        T::GeometryInfoList geometries;
+        std::map<std::string, std::vector<std::pair<uint, int>>> counters;
+        BOOST_TEST(!w.engine->countGenerationGeometries("", time(nullptr), *contentServer, geometries, counters));
+        BOOST_TEST(counters.empty());
       });
 }
 

@@ -2596,6 +2596,10 @@ bool Engine::countGenerationGeometries(const std::string& recordItem,time_t curr
     std::vector <std::string> list;
     splitString(recordItem, ':',list);
 
+    // An empty item is not a producer
+    if (list.empty())
+      return false;
+
     std::string producerName = list[0];
     int geometryId = 0;
     if (list.size() > 1)
