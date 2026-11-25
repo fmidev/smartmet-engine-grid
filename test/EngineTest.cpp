@@ -81,7 +81,8 @@ struct World
   std::unique_ptr<TestEngine> engine;
   GRID::GridFile file;
 
-  World()
+  // With autoMappings the only mapping file is the one the engine generates from the content
+  explicit World(bool autoMappings = false)
   {
     if (!exists(CONFIG) || !exists(PAL))
       return;  // the tests fail (or are skipped) on the missing fixtures
@@ -180,6 +181,16 @@ struct World
     conf += "\n# Markup <b>characters</b> & such are shown as text\n";
     // No content cache: the file content source has no events
     boost::replace_all(conf, "enabled = true\n    requestForwardEnabled", "enabled = false\n    requestForwardEnabled");
+    if (autoMappings)
+    {
+      const std::string autoFile = dir + "/mapping_fmi_auto.csv";
+      boost::replace_all(conf, "fmi     = \"\"", "fmi     = \"" + autoFile + "\"");
+      const std::string testDir = std::string(GRID_TEST_DIR) + "/engine/";
+      boost::replace_all(conf, "\"" + dir + "/mapping_generated.csv\",", "");
+      for (const std::string name : {"mapping_fmi_test.csv", "mapping_fmi_auto.csv", "mapping_newbase_test.csv"})
+        boost::replace_all(conf, "\"" + testDir + name + "\",", "");
+      boost::replace_all(conf, "\"" + testDir + "mapping_newbase_auto.csv\"", "\"" + autoFile + "\"");
+    }
     writeFile(dir + "/grid-engine.conf", conf);
 
     engine = std::make_unique<TestEngine>((dir + "/grid-engine.conf").c_str());
@@ -518,6 +529,30 @@ BOOST_AUTO_TEST_CASE(generated_mapping_line_fields)
 }
 
 BOOST_AUTO_TEST_SUITE_END()
+
+// The mappings the engine generates from the content are in use as soon as they have been
+// written, not only after the next update of the mappings five minutes later
+BOOST_AUTO_TEST_CASE(generated_mappings_are_in_use_after_init, *fixtures({CONFIG, PAL}))
+{
+  requireFixture(CONFIG);
+  requireFixture(PAL);
+  withFmiErrors(
+      []
+      {
+        World w(true);
+        BOOST_TEST_REQUIRE(w.engine.get() != nullptr);
+
+        std::ifstream in(w.dir + "/mapping_fmi_auto.csv");
+        std::stringstream generated;
+        generated << in.rdbuf();
+        BOOST_TEST_REQUIRE(generated.str().find(PRODUCER + ";TEMPERATURE;") != std::string::npos,
+                           "the engine did not generate a mapping for the temperature");
+
+        QueryServer::ParameterMapping_vec mappings;
+        w.engine->getParameterMappings(PRODUCER, "Temperature", false, mappings);
+        BOOST_TEST(!mappings.empty());
+      });
+}
 
 // The minimal configuration documented in the README for disabling the engine
 BOOST_AUTO_TEST_CASE(disabled_engine_minimal_config)

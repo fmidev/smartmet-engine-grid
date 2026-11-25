@@ -4008,6 +4008,18 @@ void Engine::updateMappings()
           *paramTable);
     }
 
+    // The automatically generated mapping files were loaded before they were updated above.
+    // They are loaded again, otherwise the new mappings would be missing until the next update
+    // (and all of them after a start, which empties the files).
+
+    if (!mParameterMappingDefinitions_autoFile_fmi.empty() || !mParameterMappingDefinitions_autoFile_newbase.empty() ||
+        !mParameterMappingDefinitions_autoFile_netCdf.empty())
+    {
+      parameterMappings = std::make_unique<QueryServer::ParamMappingFile_vec>();
+      parameterAliasMappings.clear();
+      loadMappings(*parameterMappings, parameterAliasMappings);
+    }
+
     AutoWriteLock lock(&mParameterMappingDefinitions_modificationLock);
     mParameterMappingDefinitions.reset(parameterMappings.release());
     mParameterAliasMappings = std::move(parameterAliasMappings);
