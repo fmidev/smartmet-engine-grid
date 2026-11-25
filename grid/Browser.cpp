@@ -451,7 +451,10 @@ bool Browser::includeFile(std::ostringstream& output,const char *filename)
     if (!file)
       return false;
 
-    output << file.rdbuf();
+    // The file is shown as text inside a PRE element
+    std::ostringstream content;
+    content << file.rdbuf();
+    output << esc(content.str());
     return true;
   }
   catch (...)

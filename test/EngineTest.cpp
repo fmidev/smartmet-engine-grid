@@ -13,6 +13,7 @@
 #include <grid-content/contentServer/definition/GenerationInfo.h>
 #include <grid-content/contentServer/definition/ProducerInfo.h>
 #include <grid-content/queryServer/definition/QueryConfigurator.h>
+#include <grid-content/sessionManagement/definition/SessionInfo.h>
 #include <grid-files/common/GeneralFunctions.h>
 #include <grid-files/grid/GridFile.h>
 #include <grid-files/grid/Message.h>
@@ -27,6 +28,7 @@
 #include <grid-files/grid/GridValue.h>
 #include <grid-files/grid/GridValueList.h>
 #include <grid-files/grid/Typedefs.h>
+#include <spine/HTTP.h>
 #include <filesystem>
 #include <fstream>
 #include <memory>
@@ -172,6 +174,8 @@ struct World
                        "\"" + std::string(GRID_TEST_DIR) + "/engine/producerAlias_test.cfg\"",
                        "\"" + std::string(GRID_TEST_DIR) + "/engine/producerAlias_test.cfg\",\n    \"" + dir +
                            "/producerAlias_loops.cfg\"");
+    // A comment for the test of the admin page which shows the file
+    conf += "\n# Markup <b>characters</b> & such are shown as text\n";
     // No content cache: the file content source has no events
     boost::replace_all(conf, "enabled = true\n    requestForwardEnabled", "enabled = false\n    requestForwardEnabled");
     writeFile(dir + "/grid-engine.conf", conf);
@@ -388,6 +392,28 @@ BOOST_AUTO_TEST_CASE(cyclic_producer_alias)
         BOOST_TEST_REQUIRE(pal.size() == 1U);
         BOOST_TEST(pal[0].mProducerName == PRODUCER + ";Temperature");
         BOOST_TEST(pal[0].mOriginalProducer == PRODUCER);
+      });
+}
+
+// The admin pages which show a file show its text: characters which are HTML markup are escaped
+BOOST_AUTO_TEST_CASE(browser_file_page_escapes_markup)
+{
+  requireFixture(CONFIG);
+  requireFixture(PAL);
+  withFmiErrors(
+      []
+      {
+        auto &w = theWorld();
+        SessionManagement::SessionInfo session;
+        session.setAttribute("grid-admin", "page", "configurationFile");
+        Spine::HTTP::Request request;
+        Spine::HTTP::Response response;
+        BOOST_TEST_REQUIRE(w.engine->browserRequest(session, request, response));
+
+        const std::string content = response.getContent();
+        BOOST_TEST(content.find("# Markup &lt;b&gt;characters&lt;/b&gt; &amp; such are shown as text") !=
+                   std::string::npos);
+        BOOST_TEST(content.find("<b>characters</b>") == std::string::npos);
       });
 }
 
