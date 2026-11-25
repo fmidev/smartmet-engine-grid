@@ -1624,8 +1624,6 @@ std::string Engine::getParameterString(const std::string& producer, const std::s
     if (!mEnabled)
       return parameter;
 
-    std::string key = producer + ";" + parameter;
-
     ParameterDetails_vec parameters;
     getParameterDetails(producer, parameter, parameters);
 
@@ -1638,7 +1636,11 @@ std::string Engine::getParameterString(const std::string& producer, const std::s
 
     size_t len = parameters.size();
 
-    if (len > 0 && strcasecmp(parameters[0].mProducerName.c_str(), key.c_str()) != 0)
+    // When no producer mapping is found for the parameter the details have a single record with
+    // the producer name "producer;parameter", in which the producer and the parameter are the
+    // names their aliases (if any) refer to, not necessarily the names requested here.
+
+    if (len > 0 && strchr(parameters[0].mProducerName.c_str(), ';') == nullptr)
     {
       for (size_t t = 0; t < 1; t++)
       {

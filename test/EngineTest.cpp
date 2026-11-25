@@ -441,6 +441,44 @@ BOOST_AUTO_TEST_CASE(browser_default_survives_configuration_reload)
       });
 }
 
+// A parameter with no producer mapping is requested by its name as such, also when the
+// producer or the parameter name is an alias ("pal:pal_skandinavia" and "fog:FogIntensity" in
+// the test configuration). The name used to get a producer field naming no producer, and the
+// query returned no values.
+BOOST_AUTO_TEST_CASE(parameter_string_of_aliases_without_mapping)
+{
+  requireFixture(CONFIG);
+  requireFixture(PAL);
+  withFmiErrors(
+      []
+      {
+        auto &w = theWorld();
+        BOOST_TEST(w.engine->getParameterString(PRODUCER, "Temperature") == "Temperature");
+        BOOST_TEST(w.engine->getParameterString("pal", "Temperature") == "Temperature");
+        BOOST_TEST(w.engine->getParameterString(PRODUCER, "fog") == "fog");
+        BOOST_TEST(w.engine->getParameterString("pal", "fog") == "fog");
+
+        T::AttributeList attributes;
+        attributes.addAttribute("starttime", "20080805T050000");
+        attributes.addAttribute("endtime", "20080805T080000");
+        attributes.addAttribute("timestep", "data");
+        attributes.addAttribute("producer", "pal");
+        attributes.addAttribute("param", w.engine->getParameterString("pal", "Temperature"));
+
+        QueryServer::Query query;
+        QueryServer::QueryConfigurator configurator;
+        configurator.configure(query, attributes);
+        query.mCoordinateType = T::CoordinateTypeValue::LATLON_COORDINATES;
+        T::Coordinate_vec point;
+        point.emplace_back(LON, LAT);
+        query.mAreaCoordinates.push_back(point);
+
+        BOOST_TEST_REQUIRE(w.engine->executeQuery(query) == 0);
+        BOOST_TEST_REQUIRE(query.mQueryParameterList.size() == 1U);
+        BOOST_TEST(query.mQueryParameterList[0].mValueList.size() == 4U);
+      });
+}
+
 BOOST_AUTO_TEST_SUITE_END()
 
 // The minimal configuration documented in the README for disabling the engine
