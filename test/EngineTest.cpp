@@ -61,6 +61,7 @@ class TestEngine : public GridEngine
  public:
   explicit TestEngine(const char *configFile) : GridEngine(configFile) {}
   using GridEngine::init;
+  using GridEngine::applyBrowserConfiguration;
   using GridEngine::shutdown;
   using GridEngine::countGenerationGeometries;
 };
@@ -414,6 +415,29 @@ BOOST_AUTO_TEST_CASE(browser_file_page_escapes_markup)
         BOOST_TEST(content.find("# Markup &lt;b&gt;characters&lt;/b&gt; &amp; such are shown as text") !=
                    std::string::npos);
         BOOST_TEST(content.find("<b>characters</b>") == std::string::npos);
+      });
+}
+
+// The browser is enabled unless the configuration says otherwise, also when the settings are
+// read again from a modified configuration file
+BOOST_AUTO_TEST_CASE(browser_default_survives_configuration_reload)
+{
+  requireFixture(CONFIG);
+  requireFixture(PAL);
+  withFmiErrors(
+      []
+      {
+        auto &w = theWorld();
+        ConfigurationFile configurationFile;
+        configurationFile.readFile(w.dir + "/grid-engine.conf");
+        bool enabled = false;
+        BOOST_TEST_REQUIRE(
+            !configurationFile.getAttributeValue("smartmet.engine.grid.browser.enabled", enabled),
+            "the test configuration is expected to have no browser.enabled setting");
+
+        BOOST_TEST(w.engine->isBrowserEnabled());
+        w.engine->applyBrowserConfiguration(configurationFile);
+        BOOST_TEST(w.engine->isBrowserEnabled());
       });
 }
 

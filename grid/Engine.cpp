@@ -1111,7 +1111,9 @@ void Engine::applyBrowserConfiguration(ConfigurationFile& configurationFile)
   {
     // ### Browser
 
-    bool browserEnabled = false;
+    // The default is the same as when the engine starts
+
+    bool browserEnabled = true;
 
     configurationFile.getAttributeValue("smartmet.engine.grid.browser.enabled", browserEnabled);
 
