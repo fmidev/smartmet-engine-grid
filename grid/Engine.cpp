@@ -1955,18 +1955,24 @@ void Engine::getParameterDetails(const std::string& producerName, const std::str
 
 
     //std::cout << "DETAILS [" << producerName << "] [" << parameterName << "]\n";
-    const std::string& prod = producerName;
+    std::string prod = producerName;
     std::string tmp;
 
     // Finding the mapping name for the (newbase) producer. The producer name mappings look like
     // this:
     //
     //   pal:pal_skandinavia
+    //
+    // The name found may be an alias too. An alias which refers to itself, directly or through
+    // other aliases, ends the search.
 
-    if (mProducerMappingDefinitions.getAlias(producerName, tmp) && strchr(tmp.c_str(), ';') == nullptr)
+    std::set<std::string> aliases;
+    aliases.insert(toLowerString(prod));
+    while (mProducerMappingDefinitions.getAlias(prod, tmp) && strchr(tmp.c_str(), ';') == nullptr)
     {
-      getParameterDetails(tmp, parameterName, parameterDetails);
-      return;
+      if (!aliases.insert(toLowerString(tmp)).second)
+        break;
+      prod = tmp;
     }
 
     // Finding "official name" for the parameter alias name. This name is used in the parameter
@@ -2015,7 +2021,7 @@ void Engine::getParameterDetails(const std::string& producerName, const std::str
       splitString(it, ';', partList);
 
       ParameterDetails p;
-      p.mOriginalProducer = producerName;
+      p.mOriginalProducer = prod;
       p.mOriginalParameter = parameterName;
 
       uint len = partList.size();
@@ -2063,9 +2069,9 @@ void Engine::getParameterDetails(const std::string& producerName, const std::str
     if (parameterDetails.empty())
     {
       ParameterDetails p;
-      p.mOriginalProducer = producerName;
+      p.mOriginalProducer = prod;
       p.mOriginalParameter = fullParam;
-      p.mProducerName = producerName + ";" + fullParam;
+      p.mProducerName = prod + ";" + fullParam;
       //p.print(std::cout,0,0);
       parameterDetails.emplace_back(p);
     }

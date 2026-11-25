@@ -166,6 +166,12 @@ struct World
                        "\"" + std::string(GRID_TEST_DIR) + "/engine/mapping_fmi_test.csv\",",
                        "\"" + dir + "/mapping_generated.csv\",\n    \"" + std::string(GRID_TEST_DIR) +
                            "/engine/mapping_fmi_test.csv\",");
+    // Producer aliases referring to themselves, for the test of such aliases
+    writeFile(dir + "/producerAlias_loops.cfg", "selfalias:SelfAlias\nloopa:loopb\nloopb:loopa\n");
+    boost::replace_all(conf,
+                       "\"" + std::string(GRID_TEST_DIR) + "/engine/producerAlias_test.cfg\"",
+                       "\"" + std::string(GRID_TEST_DIR) + "/engine/producerAlias_test.cfg\",\n    \"" + dir +
+                           "/producerAlias_loops.cfg\"");
     // No content cache: the file content source has no events
     boost::replace_all(conf, "enabled = true\n    requestForwardEnabled", "enabled = false\n    requestForwardEnabled");
     writeFile(dir + "/grid-engine.conf", conf);
@@ -351,6 +357,37 @@ BOOST_AUTO_TEST_CASE(empty_producer_status_item)
         std::map<std::string, std::vector<std::pair<uint, int>>> counters;
         BOOST_TEST(!w.engine->countGenerationGeometries("", time(nullptr), *contentServer, geometries, counters));
         BOOST_TEST(counters.empty());
+      });
+}
+
+// A producer alias which refers to itself, directly or through other aliases, is used as the
+// name of the producer. Following such aliases used to overflow the stack.
+BOOST_AUTO_TEST_CASE(cyclic_producer_alias)
+{
+  requireFixture(CONFIG);
+  requireFixture(PAL);
+  withFmiErrors(
+      []
+      {
+        auto &w = theWorld();
+        using SmartMet::Engine::Grid::ParameterDetails_vec;
+
+        ParameterDetails_vec self;
+        w.engine->getParameterDetails("selfalias", "Temperature", self);
+        BOOST_TEST_REQUIRE(self.size() == 1U);
+        BOOST_TEST(self[0].mProducerName == "selfalias;Temperature");
+
+        ParameterDetails_vec loop;
+        w.engine->getParameterDetails("loopa", "Temperature", loop);
+        BOOST_TEST_REQUIRE(loop.size() == 1U);
+        BOOST_TEST(loop[0].mProducerName == "loopb;Temperature");
+
+        // An alias of a producer is followed as before
+        ParameterDetails_vec pal;
+        w.engine->getParameterDetails("pal", "Temperature", pal);
+        BOOST_TEST_REQUIRE(pal.size() == 1U);
+        BOOST_TEST(pal[0].mProducerName == PRODUCER + ";Temperature");
+        BOOST_TEST(pal[0].mOriginalProducer == PRODUCER);
       });
 }
 
