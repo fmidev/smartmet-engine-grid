@@ -265,6 +265,7 @@ Engine::Engine(const char* theConfigFile)
 
     mDataServerRemote = false;
     mDataServerCleanupAge = 24*3600;
+    mDataServerMaxRectangleValues = 100000000;
     mDataServerCleanupInterval = 600;
     mContentServerProcessingLogMaxSize = 10000000;
     mContentServerProcessingLogTruncateSize = 5000000;
@@ -438,6 +439,7 @@ Engine::Engine(const char* theConfigFile)
 
     configurationFile.getAttributeValue("smartmet.engine.grid.data-server.fileCache.enabled", mFileCache_enabled);
     configurationFile.getAttributeValue("smartmet.engine.grid.data-server.fileCache.directory", mFileCache_directory);
+    configurationFile.getAttributeValue("smartmet.engine.grid.data-server.maxRectangleValues", mDataServerMaxRectangleValues);
 
     configurationFile.getAttributeValue("smartmet.engine.grid.data-server.processing-log.enabled", mDataServerProcessingLogEnabled);
     configurationFile.getAttributeValue("smartmet.engine.grid.data-server.processing-log.file", mDataServerProcessingLogFile);
@@ -829,6 +831,7 @@ DataServer::ServiceInterface* Engine::initDataServerImpl(ContentServer::ServiceI
       mDataServerImplementation->init(DATA_SERVER_SESSION_ID, 0, "NotRegistered", "NotRegistered", mDataServerGridDirectory, cServer);
       mDataServerImplementation->setCleanup(mDataServerCleanupAge,mDataServerCleanupInterval);
       mDataServerImplementation->setFileCache(mFileCache_enabled,mFileCache_directory.c_str());
+      mDataServerImplementation->setMaxRectangleValues(mDataServerMaxRectangleValues);
 
 
       mDataServer.reset(mDataServerImplementation);

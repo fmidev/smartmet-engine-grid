@@ -12,6 +12,7 @@
 #include <grid-content/contentServer/definition/FileInfo.h>
 #include <grid-content/contentServer/definition/GenerationInfo.h>
 #include <grid-content/contentServer/definition/ProducerInfo.h>
+#include <grid-content/dataServer/definition/ServiceInterface.h>
 #include <grid-content/queryServer/definition/QueryConfigurator.h>
 #include <grid-content/sessionManagement/definition/SessionInfo.h>
 #include <grid-files/common/GeneralFunctions.h>
@@ -82,7 +83,7 @@ struct World
   GRID::GridFile file;
 
   // With autoMappings the only mapping file is the one the engine generates from the content
-  explicit World(bool autoMappings = false)
+  explicit World(bool autoMappings = false, const std::string &dataServerSettings = "")
   {
     if (!exists(CONFIG) || !exists(PAL))
       return;  // the tests fail (or are skipped) on the missing fixtures
@@ -191,6 +192,8 @@ struct World
         boost::replace_all(conf, "\"" + testDir + name + "\",", "");
       boost::replace_all(conf, "\"" + testDir + "mapping_newbase_auto.csv\"", "\"" + autoFile + "\"");
     }
+    if (!dataServerSettings.empty())
+      boost::replace_all(conf, "data-server :\n{\n", "data-server :\n{\n" + dataServerSettings + "\n");
     writeFile(dir + "/grid-engine.conf", conf);
 
     engine = std::make_unique<TestEngine>((dir + "/grid-engine.conf").c_str());
@@ -551,6 +554,33 @@ BOOST_AUTO_TEST_CASE(generated_mappings_are_in_use_after_init, *fixtures({CONFIG
         QueryServer::ParameterMapping_vec mappings;
         w.engine->getParameterMappings(PRODUCER, "Temperature", false, mappings);
         BOOST_TEST(!mappings.empty());
+      });
+}
+
+// The maximum number of values of a rectangle request of the data server is configurable
+BOOST_AUTO_TEST_CASE(data_server_max_rectangle_values)
+{
+  requireFixture(CONFIG);
+  requireFixture(PAL);
+  withFmiErrors(
+      []
+      {
+        World w(false, "  maxRectangleValues = 100");
+        BOOST_TEST_REQUIRE(w.engine.get() != nullptr);
+        auto dataServer = w.engine->getDataServer_sptr();
+
+        double_vec modificationParameters;
+        T::ParamValue_vec values;
+        BOOST_TEST(dataServer->getGridValueVectorByRectangle(
+                       0, 1, 0, T::CoordinateTypeValue::GRID_COORDINATES, 10, 10, 0, 0, 1, 1, 0, 0,
+                       modificationParameters, values) == 0);
+        BOOST_TEST(values.size() == 100U);
+
+        values.clear();
+        BOOST_TEST(dataServer->getGridValueVectorByRectangle(
+                       0, 1, 0, T::CoordinateTypeValue::GRID_COORDINATES, 11, 10, 0, 0, 1, 1, 0, 0,
+                       modificationParameters, values) == DataServer::Result::TOO_MANY_VALUES);
+        BOOST_TEST(values.empty());
       });
 }
 

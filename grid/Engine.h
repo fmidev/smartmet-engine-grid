@@ -379,6 +379,7 @@ class Engine : public SmartMet::Spine::SmartMetEngine
     std::string         mDataServerIor;                      //!< CORBA IOR for the remote DataServer (when mDataServerRemote is true).
     time_t              mDataServerCleanupAge;               //!< Age threshold (seconds) after which unused cached grids are evicted.
     time_t              mDataServerCleanupInterval;          //!< Interval (seconds) between DataServer cache cleanup passes.
+    UInt64              mDataServerMaxRectangleValues;       //!< Maximum number of values (columns x rows) of a DataServer rectangle request.
 
     QueryServer_sptr    mQueryServer;                        //!< Active QueryServer (local implementation).
     string_vec          mQueryServerLuaFiles;                //!< Paths to Lua script files loaded by the QueryServer.

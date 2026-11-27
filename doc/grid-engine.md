@@ -552,6 +552,16 @@ The idea is to cache frequently accessed files into the local filesystem, which 
 </pre>
 
 
+The number of values (columns x rows) a single rectangle request may ask for from the local Data Server is limited, so that a request cannot allocate an arbitrary amount of memory. A larger request fails with the result TOO_MANY_VALUES (-2040). The default limit is 100000000 values.
+
+<pre>
+  data-server :
+  {
+    maxRectangleValues = 100000000
+  }
+</pre>
+
+
 <hr/>
 
 ### <span id="chapter-2-3-3"></span>2.3.3 Logs

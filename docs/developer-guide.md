@@ -161,7 +161,9 @@ content-source[n] ─┘   several:     MergeImplementation ─┤   (or the sou
 * **Data Server** (`initDataServerImpl()`): local unless `data-server.remote` is true.
   A remote server needs a valid IOR; an empty or too short one (50 characters or less)
   is a configuration error. The local server gets the grid directory,
-  clean-up settings and the local file cache, and starts its event and cache threads.
+  clean-up settings, the local file cache and the maximum number of values of a rectangle
+  request (`data-server.maxRectangleValues`, default 10^8; larger requests return
+  TOO_MANY_VALUES), and starts its event and cache threads.
   The same function initialises grid-files' `valueCache`.
   `smartmet.library.grid-files.cache.type = "filesys"` makes it file-backed in
   `…cache.directory`; any other value keeps it in memory.
