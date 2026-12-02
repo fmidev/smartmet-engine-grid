@@ -417,6 +417,14 @@ In the grid engine's main configuration file, we can enable the cache swapping a
   smartmet.engine.grid.content-server.cache.contentUpdateInterval = 180       
 </pre>
 
+**Missing events**
+
+The cache (and the merge of several sources) applies the events of the Content Storage in the order of their ids. An event may become visible after the next one, for example when several processes write into the same Redis or when PostgreSQL transactions are committed out of order. The cache then applies the events up to the missing one and waits for it. If it is still missing after the given time (seconds), the id was lost for good (a failed Redis command, a rolled-back PostgreSQL transaction) and the cache reloads all of its information. If the source no longer has the events after the last one the cache applied (they were truncated away), the cache reloads at once.
+
+<pre>
+  smartmet.engine.grid.content-server.cache.eventGapWaitTime = 30
+</pre>
+
 
 If the dataServer is caching grid files into the local filesystem, we should define how long time the content server can delay the content swapping when it waits that all required files are cached locally. If the wait time is zero second then the swapping does not wait that the local cache gets ready. This only means that if a file is not in the local cache when it is requested, then the data server uses the original grid file instead. On the other hand,if the content server is waiting the local cache, we should make sure that it does not wait if forever. That's because the local caching might also face some problems (for example, the local filesystem can be full). It is also quite common that if the local cache is empty when the server is started and if there are a lot of data that requires caching, then the first wait time should be longer. That's why we have two different wait times. 
 	

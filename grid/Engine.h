@@ -442,6 +442,7 @@ class Engine : public SmartMet::Spine::SmartMetEngine
     uint                mFileCacheMaxWaitTime;                    //!< Maximum time (ms) to wait for a cached file before giving up.
     uint                mFileCacheMaxFirstWaitTime;               //!< Maximum time (ms) to wait for the first cache entry.
     uint                mContentUpdateInterval;                   //!< Interval (seconds) between content cache refresh cycles.
+    uint                mEventGapWaitTime;                        //!< Seconds the content cache waits for missing event ids before a reload.
 
     bool                mDataServerMethodsEnabled;                //!< Expose raw DataServer methods directly through the QueryServer interface.
     bool                mMemoryMapper_premapEnabled;              //!< Pre-map all registered grid files into memory at startup.

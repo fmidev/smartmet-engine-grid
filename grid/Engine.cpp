@@ -290,6 +290,7 @@ Engine::Engine(const char* theConfigFile)
     mFileCacheMaxWaitTime = 0;
     mFileCacheMaxFirstWaitTime = 0;
     mContentUpdateInterval = 180;
+    mEventGapWaitTime = 30;
     mBrowserEnabled = true;
     mBrowserFlags = 0;
 
@@ -419,6 +420,7 @@ Engine::Engine(const char* theConfigFile)
     configurationFile.getAttributeValue("smartmet.engine.grid.content-server.cache.fileCache.maxFirstWaitTime", mFileCacheMaxFirstWaitTime);
     configurationFile.getAttributeValue("smartmet.engine.grid.content-server.cache.fileCache.maxWaitTime", mFileCacheMaxWaitTime);
     configurationFile.getAttributeValue("smartmet.engine.grid.content-server.cache.contentUpdateInterval", mContentUpdateInterval);
+    configurationFile.getAttributeValue("smartmet.engine.grid.content-server.cache.eventGapWaitTime", mEventGapWaitTime);
 
     configurationFile.getAttributeValue("smartmet.engine.grid.content-server.processing-log.enabled", mContentServerProcessingLogEnabled);
     configurationFile.getAttributeValue("smartmet.engine.grid.content-server.processing-log.file", mContentServerProcessingLogFile);
@@ -774,6 +776,7 @@ ContentServer::ServiceInterface* Engine::initContentCache(ContentServer::Service
         mContentServerCacheImplementation->setRequestForwardEnabled(mRequestForwardEnabled);
         mContentServerCacheImplementation->setContentSwap(mContentSwapEnabled,mFileCacheMaxFirstWaitTime,mFileCacheMaxWaitTime);
         mContentServerCacheImplementation->setContentUpdateInterval(mContentUpdateInterval);
+        mContentServerCacheImplementation->setEventGapWaitTime(mEventGapWaitTime);
         mContentServerCacheImplementation->init(CONTENT_SERVER_SESSION_ID,DATA_SERVER_SESSION_ID,cServer);
 
         mContentServerCache.reset(mContentServerCacheImplementation);
@@ -785,6 +788,7 @@ ContentServer::ServiceInterface* Engine::initContentCache(ContentServer::Service
         mContentServerMergeImplementation = new ContentServer::MergeImplementation();
         mContentServerMergeImplementation->setContentSwap(mFileCacheMaxFirstWaitTime,mFileCacheMaxWaitTime);
         mContentServerMergeImplementation->setContentUpdateInterval(mContentUpdateInterval);
+        mContentServerMergeImplementation->setEventGapWaitTime(mEventGapWaitTime);
         mContentServerMergeImplementation->init(CONTENT_SERVER_SESSION_ID,DATA_SERVER_SESSION_ID,mContentServers);
         mContentServerCache.reset(mContentServerMergeImplementation);
         mContentServerMergeImplementation->startEventProcessing();

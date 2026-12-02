@@ -152,7 +152,8 @@ content-source[n] ─┘   several:     MergeImplementation ─┤   (or the sou
   * `corba` / `http`: a client for a remote content server;
   * `file`: a `MemoryImplementation` loaded from the CSV files in `memoryContentDir`.
 * **Cache** (`initContentCache()`): with exactly one source, a `CacheImplementation`
-  (options `contentSwapEnabled`, `contentUpdateInterval`, `requestForwardEnabled`, and
+  (options `contentSwapEnabled`, `contentUpdateInterval`, `requestForwardEnabled`,
+  `eventGapWaitTime` (seconds to wait for a missing event id before a reload, default 30), and
   the file-cache wait times). With several sources, a `MergeImplementation` over all of
   them. Its event thread is started immediately. The switch is
   `content-server.cache.enabled`. With the cache disabled, only the **first** source is
