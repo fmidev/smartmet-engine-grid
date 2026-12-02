@@ -380,6 +380,7 @@ class Engine : public SmartMet::Spine::SmartMetEngine
     time_t              mDataServerCleanupAge;               //!< Age threshold (seconds) after which unused cached grids are evicted.
     time_t              mDataServerCleanupInterval;          //!< Interval (seconds) between DataServer cache cleanup passes.
     UInt64              mDataServerMaxRectangleValues;       //!< Maximum number of values (columns x rows) of a DataServer rectangle request.
+    uint                mDataServerEventGapWaitTime;         //!< Seconds the local DataServer waits for missing event ids before a full update.
 
     QueryServer_sptr    mQueryServer;                        //!< Active QueryServer (local implementation).
     string_vec          mQueryServerLuaFiles;                //!< Paths to Lua script files loaded by the QueryServer.

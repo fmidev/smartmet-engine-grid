@@ -291,6 +291,7 @@ Engine::Engine(const char* theConfigFile)
     mFileCacheMaxFirstWaitTime = 0;
     mContentUpdateInterval = 180;
     mEventGapWaitTime = 30;
+    mDataServerEventGapWaitTime = 30;
     mBrowserEnabled = true;
     mBrowserFlags = 0;
 
@@ -442,6 +443,9 @@ Engine::Engine(const char* theConfigFile)
     configurationFile.getAttributeValue("smartmet.engine.grid.data-server.fileCache.enabled", mFileCache_enabled);
     configurationFile.getAttributeValue("smartmet.engine.grid.data-server.fileCache.directory", mFileCache_directory);
     configurationFile.getAttributeValue("smartmet.engine.grid.data-server.maxRectangleValues", mDataServerMaxRectangleValues);
+    // The content cache's wait time unless the data server has its own
+    mDataServerEventGapWaitTime = mEventGapWaitTime;
+    configurationFile.getAttributeValue("smartmet.engine.grid.data-server.eventGapWaitTime", mDataServerEventGapWaitTime);
 
     configurationFile.getAttributeValue("smartmet.engine.grid.data-server.processing-log.enabled", mDataServerProcessingLogEnabled);
     configurationFile.getAttributeValue("smartmet.engine.grid.data-server.processing-log.file", mDataServerProcessingLogFile);
@@ -836,6 +840,7 @@ DataServer::ServiceInterface* Engine::initDataServerImpl(ContentServer::ServiceI
       mDataServerImplementation->setCleanup(mDataServerCleanupAge,mDataServerCleanupInterval);
       mDataServerImplementation->setFileCache(mFileCache_enabled,mFileCache_directory.c_str());
       mDataServerImplementation->setMaxRectangleValues(mDataServerMaxRectangleValues);
+      mDataServerImplementation->setEventGapWaitTime(mDataServerEventGapWaitTime);
 
 
       mDataServer.reset(mDataServerImplementation);

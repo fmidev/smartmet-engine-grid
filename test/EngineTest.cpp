@@ -8,11 +8,13 @@
 
 #define BOOST_TEST_MODULE EngineTest
 #include <boost/test/included/unit_test.hpp>
+#include <grid-content/contentServer/cache/CacheImplementation.h>
 #include <grid-content/contentServer/definition/ContentInfo.h>
 #include <grid-content/contentServer/definition/FileInfo.h>
 #include <grid-content/contentServer/definition/GenerationInfo.h>
 #include <grid-content/contentServer/definition/ProducerInfo.h>
 #include <grid-content/dataServer/definition/ServiceInterface.h>
+#include <grid-content/dataServer/implementation/ServiceImplementation.h>
 #include <grid-content/queryServer/definition/QueryConfigurator.h>
 #include <grid-content/sessionManagement/definition/SessionInfo.h>
 #include <grid-files/common/GeneralFunctions.h>
@@ -83,7 +85,9 @@ struct World
   GRID::GridFile file;
 
   // With autoMappings the only mapping file is the one the engine generates from the content
-  explicit World(bool autoMappings = false, const std::string &dataServerSettings = "")
+  explicit World(bool autoMappings = false,
+                 const std::string &dataServerSettings = "",
+                 const std::string &contentCacheSettings = "")
   {
     if (!exists(CONFIG) || !exists(PAL))
       return;  // the tests fail (or are skipped) on the missing fixtures
@@ -180,8 +184,12 @@ struct World
                            "/producerAlias_loops.cfg\"");
     // A comment for the test of the admin page which shows the file
     conf += "\n# Markup <b>characters</b> & such are shown as text\n";
-    // No content cache: the file content source has no events
-    boost::replace_all(conf, "enabled = true\n    requestForwardEnabled", "enabled = false\n    requestForwardEnabled");
+    // No content cache: the file content source has no events. The cache settings are tested
+    // with the cache, over a file content source with events.
+    if (contentCacheSettings.empty())
+      boost::replace_all(conf, "enabled = true\n    requestForwardEnabled", "enabled = false\n    requestForwardEnabled");
+    else
+      boost::replace_all(conf, "eventListMaxSize = 0", "eventListMaxSize = 100000");
     if (autoMappings)
     {
       const std::string autoFile = dir + "/mapping_fmi_auto.csv";
@@ -194,6 +202,10 @@ struct World
     }
     if (!dataServerSettings.empty())
       boost::replace_all(conf, "data-server :\n{\n", "data-server :\n{\n" + dataServerSettings + "\n");
+    if (!contentCacheSettings.empty())
+      boost::replace_all(conf,
+                         "    requestForwardEnabled = false\n",
+                         contentCacheSettings + "\n    requestForwardEnabled = false\n");
     writeFile(dir + "/grid-engine.conf", conf);
 
     engine = std::make_unique<TestEngine>((dir + "/grid-engine.conf").c_str());
@@ -581,6 +593,44 @@ BOOST_AUTO_TEST_CASE(data_server_max_rectangle_values)
                        0, 1, 0, T::CoordinateTypeValue::GRID_COORDINATES, 11, 10, 0, 0, 1, 1, 0, 0,
                        modificationParameters, values) == DataServer::Result::TOO_MANY_VALUES);
         BOOST_TEST(values.empty());
+      });
+}
+
+// The wait for missing event ids is configured for the content cache and the data server, which
+// both apply the events of their content server in id order. The data server uses the cache's
+// setting unless it has its own.
+BOOST_AUTO_TEST_CASE(event_gap_wait_time_reaches_the_cache_and_the_data_server)
+{
+  requireFixture(CONFIG);
+  requireFixture(PAL);
+  withFmiErrors(
+      []
+      {
+        auto waitTimes = [](World &w)
+        {
+          auto contentServer = w.engine->getContentServer_sptr();
+          auto dataServer = w.engine->getDataServer_sptr();
+          auto *cache = dynamic_cast<ContentServer::CacheImplementation *>(contentServer.get());
+          auto *local = dynamic_cast<DataServer::ServiceImplementation *>(dataServer.get());
+          BOOST_TEST_REQUIRE(cache != nullptr, "the content cache is expected to be enabled");
+          BOOST_TEST_REQUIRE(local != nullptr, "the data server is expected to be local");
+          return std::make_pair(cache->getEventGapWaitTime(), local->getEventGapWaitTime());
+        };
+
+        {
+          World w(false, "", "    eventGapWaitTime = 7");
+          BOOST_TEST_REQUIRE(w.engine.get() != nullptr);
+          auto times = waitTimes(w);
+          BOOST_TEST(times.first == 7U);
+          BOOST_TEST(times.second == 7U);
+        }
+        {
+          World w(false, "  eventGapWaitTime = 3", "    eventGapWaitTime = 7");
+          BOOST_TEST_REQUIRE(w.engine.get() != nullptr);
+          auto times = waitTimes(w);
+          BOOST_TEST(times.first == 7U);
+          BOOST_TEST(times.second == 3U);
+        }
       });
 }
 

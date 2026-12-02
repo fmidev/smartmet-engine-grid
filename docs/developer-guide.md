@@ -164,7 +164,9 @@ content-source[n] ─┘   several:     MergeImplementation ─┤   (or the sou
   is a configuration error. The local server gets the grid directory,
   clean-up settings, the local file cache and the maximum number of values of a rectangle
   request (`data-server.maxRectangleValues`, default 10^8; larger requests return
-  TOO_MANY_VALUES), and starts its event and cache threads.
+  TOO_MANY_VALUES), the seconds it waits for a missing event id before a full update
+  (`data-server.eventGapWaitTime`, default `content-server.cache.eventGapWaitTime`), and
+  starts its event and cache threads.
   The same function initialises grid-files' `valueCache`.
   `smartmet.library.grid-files.cache.type = "filesys"` makes it file-backed in
   `…cache.directory`; any other value keeps it in memory.

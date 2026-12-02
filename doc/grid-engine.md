@@ -569,6 +569,15 @@ The number of values (columns x rows) a single rectangle request may ask for fro
   }
 </pre>
 
+The local Data Server applies the events of its content server (the content cache, or the content source when the cache is disabled) in the order of their ids, like the cache does (see "Missing events" above). A missing event id is waited for the given time (seconds) before the Data Server reads all of its information again. If this setting is missing, the value of `content-server.cache.eventGapWaitTime` (default 30) is used.
+
+<pre>
+  data-server :
+  {
+    eventGapWaitTime = 30
+  }
+</pre>
+
 
 <hr/>
 
