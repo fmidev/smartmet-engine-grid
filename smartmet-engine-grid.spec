@@ -3,7 +3,7 @@
 %define SPECNAME smartmet-engine-%{DIRNAME}
 Summary: SmartMet grid engine
 Name: %{SPECNAME}
-Version: 26.11.25
+Version: 26.12.3
 Release: 1%{?dist}.fmi
 License: MIT
 Group: SmartMet/Engines
@@ -22,10 +22,10 @@ BuildRoot: %{_tmppath}/%{name}-%{version}-%{release}-root-%(%{__id_u} -n)
 
 BuildRequires: rpm-build
 BuildRequires: gcc-c++
-BuildRequires: smartmet-library-spine-devel >= 26.11.19
-BuildRequires: smartmet-library-grid-content-devel >= 26.11.21
-BuildRequires: smartmet-library-grid-files-devel >= 26.11.25
-BuildRequires: smartmet-library-macgyver-devel >= 26.11.13
+BuildRequires: smartmet-library-spine-devel >= 26.12.3
+BuildRequires: smartmet-library-grid-content-devel >= 26.12.3
+BuildRequires: smartmet-library-grid-files-devel >= 26.12.3
+BuildRequires: smartmet-library-macgyver-devel >= 26.12.3
 BuildRequires: make
 BuildRequires: omniORB-devel >= 4.3.0
 BuildRequires: %{smartmet_boost}-devel
@@ -34,20 +34,20 @@ BuildRequires: bzip2-devel
 BuildRequires: zlib-devel
 BuildRequires: postgresql15-devel
 Requires: %{smartmet_boost}-thread
-Requires: smartmet-library-grid-content >= 26.11.21
-Requires: smartmet-library-grid-files >= 26.11.25
-Requires: smartmet-library-spine >= 26.11.19
-Requires: smartmet-library-macgyver >= 26.11.13
+Requires: smartmet-library-grid-content >= 26.12.3
+Requires: smartmet-library-grid-files >= 26.12.3
+Requires: smartmet-library-spine >= 26.12.3
+Requires: smartmet-library-macgyver >= 26.12.3
 Requires: omniORB-devel
 #TestRequires: %{smartmet_boost}-devel
 #TestRequires: gcc-c++
 #TestRequires: make
 #TestRequires: gdal312-devel
 #TestRequires: omniORB-devel
-#TestRequires: smartmet-library-grid-content-devel >= 26.11.21
-#TestRequires: smartmet-library-grid-files-devel >= 26.11.25
-#TestRequires: smartmet-library-newbase-devel
-#TestRequires: smartmet-library-spine-devel >= 26.11.19
+#TestRequires: smartmet-library-grid-content-devel >= 26.12.3
+#TestRequires: smartmet-library-grid-files-devel >= 26.12.3
+#TestRequires: smartmet-library-newbase-devel >= 26.12.3
+#TestRequires: smartmet-library-spine-devel >= 26.12.3
 #TestRequires: smartmet-library-grid-files-test >= 26.11.25
 #TestRequires: smartmet-test-data
 
@@ -82,10 +82,10 @@ SmartMet grid engine
 Summary: SmartMet %{SPECNAME} development headers
 Group: SmartMet/Development
 Provides: %{SPECNAME}-devel
-Requires: smartmet-library-grid-content-devel >= 26.11.21
+Requires: smartmet-library-grid-content-devel >= 26.12.3
 Requires: %{SPECNAME} = %{version}-%{release}
-Requires: smartmet-library-spine-devel >= 26.11.19
-Requires: smartmet-library-macgyver-devel >= 26.11.13
+Requires: smartmet-library-spine-devel >= 26.12.3
+Requires: smartmet-library-macgyver-devel >= 26.12.3
 %description -n %{SPECNAME}-devel
 SmartMet %{SPECNAME} development headers.
 
@@ -113,6 +113,9 @@ rm -rf $RPM_BUILD_ROOT
 %{_includedir}/smartmet/engines/%{DIRNAME}
 
 %changelog
+* Thu Dec 3 2026 Mika Heiskanen <mika.heiskanen@fmi.fi> - 26.12.3-1.fmi
+- Repackaged due to the ABI change of the date library in macgyver
+
 * Wed Nov 25 2026 Mika Heiskanen <mika.heiskanen@fmi.fi> - 26.11.25-1.fmi
 - The "no producers found" query error names the requested producers and parameters and
   points to the content server's producer list
