@@ -86,6 +86,8 @@ Requires: smartmet-library-grid-content-devel >= 26.12.4
 Requires: %{SPECNAME} = %{version}-%{release}
 Requires: smartmet-library-spine-devel >= 26.12.3
 Requires: smartmet-library-macgyver-devel >= 26.12.3
+Requires: smartmet-library-gis-devel
+Requires: smartmet-library-grid-files-devel
 %description -n %{SPECNAME}-devel
 SmartMet %{SPECNAME} development headers.
 
