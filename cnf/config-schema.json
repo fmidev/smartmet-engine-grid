@@ -146,6 +146,7 @@
                           "requestForwardEnabled": { "type": "bool", "default": false, "doc": "Forward requests to the source while the cache is updated." },
                           "contentSwapEnabled": { "type": "bool", "default": false },
                           "contentUpdateInterval": { "type": "int", "default": 180, "min": 0, "unit": "seconds" },
+                          "eventGapWaitTime": { "type": "int", "default": 30, "min": 0, "unit": "seconds", "since": "26.12.4", "doc": "How long the cache (or the merge of several sources) waits for a missing content event id before it reloads everything." },
                           "fileCache": {
                             "type": "group",
                             "doc": "How long content swapping waits for the data server's file cache.",
@@ -191,6 +192,8 @@
                           "directory": { "$ref": "file", "default": "/tmp" }
                         }
                       },
+                      "maxRectangleValues": { "type": "int64", "default": 100000000, "min": 0, "since": "26.12.4", "doc": "Maximum number of values (columns x rows) of one rectangle request of the local data server; larger requests fail with TOO_MANY_VALUES." },
+                      "eventGapWaitTime": { "type": "int", "min": 0, "unit": "seconds", "since": "26.12.4", "defaultDoc": "content-server.cache.eventGapWaitTime", "doc": "How long the local data server waits for a missing content event id before it reads everything again." },
                       "processing-log": { "$ref": "log" },
                       "debug-log": { "$ref": "log" },
                       "caching": { "type": "bool", "removed": "not read since smartmet-engine-grid 24.9 (virtual grids removed)" },
@@ -247,7 +250,7 @@
                     "type": "group",
                     "doc": "Grid engine pages of grid-admin; re-read when the configuration file changes.",
                     "settings": {
-                      "enabled": { "type": "bool", "default": true, "doc": "Note: when the configuration file is re-read, a missing value means false." },
+                      "enabled": { "type": "bool", "default": true },
                       "flags": { "type": "int64", "default": 0, "min": 0, "doc": "Permission bits: 1 = content modification, 2 = log modification." }
                     }
                   }
