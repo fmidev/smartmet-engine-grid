@@ -355,6 +355,7 @@ class Engine : public SmartMet::Spine::SmartMetEngine
     ContentTable        requestGridGenerationInfo(const Spine::HTTP::Request &theRequest) const;
     ContentTable        requestGridQdGenerationInfo(const Spine::HTTP::Request &theRequest) const;
     ContentTable        requestGridParameterInfo(const Spine::HTTP::Request &theRequest) const;
+    ContentTable        requestGridMappingUpdates(const Spine::HTTP::Request &theRequest) const;
     ContentTable        requestGridProducerInfo(const Spine::HTTP::Request &theRequest) const;
 
   

@@ -1,0 +1,265 @@
+{
+  "schema": "smartmet-config-schema/1",
+  "module": "engines.grid",
+  "package": "smartmet-engine-grid",
+  "format": "gridconf",
+  "doc": "Grid engine: the content sources, the local or remote data and query servers, parameter mappings and the grid-files library settings. The mandatory settings are checked only when the engine is enabled; groups holding them are not marked mandatory so that a configuration with just enabled = false passes.",
+  "defs": {
+    "file": { "type": "string", "format": "path", "pathBase": "absolute" },
+    "files": { "type": "array", "items": { "type": "string", "format": "path", "pathBase": "absolute" } },
+    "log": {
+      "type": "group",
+      "doc": "A log file; re-read when the configuration file changes.",
+      "settings": {
+        "enabled": { "type": "bool", "mandatory": true },
+        "file": { "$ref": "file", "mandatory": true },
+        "maxSize": { "type": "int", "mandatory": true, "min": 0, "unit": "bytes", "doc": "The log is truncated when it grows over this." },
+        "truncateSize": { "type": "int", "mandatory": true, "min": 0, "unit": "bytes", "doc": "The size the log is truncated to." }
+      }
+    },
+    "contentSource": {
+      "type": "group",
+      "doc": "One content source (content information of the grid files).",
+      "settings": {
+        "enabled": { "type": "bool", "default": true },
+        "type": {
+          "type": "string",
+          "default": "redis",
+          "enum": ["redis", "postgresql", "corba", "http", "file"],
+          "doc": "Source type; other values stop the engine. Case-sensitive."
+        },
+        "redis": {
+          "type": "group",
+          "settings": {
+            "address": { "type": "string", "default": "127.0.0.1" },
+            "port": { "type": "int", "default": 6379, "min": 0, "max": 65535 },
+            "tablePrefix": { "type": "string", "default": "a.", "doc": "Key prefix of the source's records." },
+            "secondaryAddress": { "type": "string", "default": "127.0.0.1" },
+            "secondaryPort": { "type": "int", "default": 0, "min": 0, "max": 65535, "doc": "0 = no secondary server." },
+            "lockEnabled": { "type": "bool", "default": false },
+            "reloadRequired": { "type": "bool", "default": true },
+            "password": { "type": "string", "secret": true, "doc": "Redis password; empty = no authentication." }
+          }
+        },
+        "postgresql": {
+          "type": "group",
+          "settings": {
+            "primaryConnectionString": { "type": "string", "secret": true },
+            "secondaryConnectionString": { "type": "string", "secret": true }
+          }
+        },
+        "http": { "type": "group", "settings": { "url": { "type": "string", "doc": "URL of an HTTP content server." } } },
+        "corba": { "type": "group", "settings": { "ior": { "type": "string", "doc": "IOR of a CORBA content server." } } },
+        "file": {
+          "type": "group",
+          "settings": {
+            "contentDir": { "$ref": "file", "default": "/tmp", "doc": "Directory of the content files." },
+            "eventListMaxSize": { "type": "int", "default": 0, "min": 0, "doc": "Events kept; 0 disables events and the content cache." }
+          }
+        }
+      }
+    },
+    "searchCache": {
+      "type": "group",
+      "settings": {
+        "maxRecordsPerThread": { "type": "int64", "default": 500000, "min": 0 },
+        "clearInterval": { "type": "int", "default": 259200, "min": 0, "unit": "seconds" }
+      }
+    }
+  },
+  "root": {
+    "type": "group",
+    "settings": {
+      "smartmet": {
+        "type": "group",
+        "settings": {
+          "library": {
+            "type": "group",
+            "settings": {
+              "grid-files": {
+                "type": "group",
+                "settings": {
+                  "configFile": { "$ref": "file", "mandatory": true, "doc": "The grid-files library configuration (grid-files.conf)." },
+                  "memoryMapper": {
+                    "type": "group",
+                    "doc": "The userfaultfd memory mapper for remote grid files.",
+                    "settings": {
+                      "enabled": { "type": "bool", "default": false },
+                      "accessFile": { "$ref": "file", "default": "", "doc": "Access definitions (authentication) of remote files; empty = none." },
+                      "premapEnabled": { "type": "bool", "default": true, "doc": "Map a whole grid when it is first accessed." },
+                      "maxProsessingThreads": { "type": "int", "default": 30, "min": 1, "doc": "Spelled so in the code." },
+                      "maxMessages": { "type": "int", "default": 100000, "min": 1 },
+                      "pageCacheSize": { "type": "int64", "default": 2000000, "min": 0, "unit": "pages" },
+                      "fileHandleLimit": { "type": "int64", "default": 10000, "min": 1 }
+                    }
+                  },
+                  "cache": {
+                    "type": "group",
+                    "doc": "Cache of uncompressed grids of the local data server.",
+                    "settings": {
+                      "type": {
+                        "type": "string",
+                        "default": "memory",
+                        "enum": ["memory", "filesys", "filesystem"],
+                        "enumIgnoreCase": true,
+                        "doc": "Other values stop the engine."
+                      },
+                      "directory": { "$ref": "file", "default": "/tmp", "doc": "Cache directory of the filesys cache." },
+                      "numOfGrids": { "type": "int", "mandatory": true, "min": 0 },
+                      "maxSizeInMegaBytes": { "type": "int", "mandatory": true, "min": 0, "unit": "MB" }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "engine": {
+            "type": "group",
+            "settings": {
+              "grid": {
+                "type": "group",
+                "settings": {
+                  "enabled": { "type": "bool", "default": true, "doc": "false disables the engine (no other setting is then read). Can be turned off while running, not on." },
+                  "contour": {
+                    "type": "group",
+                    "settings": {
+                      "threads": { "type": "int", "default": 0, "min": 0, "doc": "Over 1: default thread count of band-parallel contouring." }
+                    }
+                  },
+                  "content-server": {
+                    "type": "group",
+                    "settings": {
+                      "content-source": {
+                        "type": "oneOf",
+                        "defaultDoc": "one Redis source at 127.0.0.1:6379",
+                        "doc": "One content source, or an array of them merged together.",
+                        "options": [
+                          { "$ref": "contentSource" },
+                          { "type": "array", "items": { "$ref": "contentSource" } }
+                        ]
+                      },
+                      "cache": {
+                        "type": "group",
+                        "doc": "The local caching content server.",
+                        "settings": {
+                          "enabled": { "type": "bool", "default": true },
+                          "requestForwardEnabled": { "type": "bool", "default": false, "doc": "Forward requests to the source while the cache is updated." },
+                          "contentSwapEnabled": { "type": "bool", "default": false },
+                          "contentUpdateInterval": { "type": "int", "default": 180, "min": 0, "unit": "seconds" },
+                          "eventGapWaitTime": { "type": "int", "default": 30, "min": 0, "unit": "seconds", "since": "26.12.4", "doc": "How long the cache (or the merge of several sources) waits for a missing content event id before it reloads everything." },
+                          "fileCache": {
+                            "type": "group",
+                            "doc": "How long content swapping waits for the data server's file cache.",
+                            "settings": {
+                              "maxFirstWaitTime": { "type": "int", "default": 0, "min": 0, "unit": "seconds" },
+                              "maxWaitTime": { "type": "int", "default": 0, "min": 0, "unit": "seconds" }
+                            }
+                          }
+                        }
+                      },
+                      "processing-log": { "$ref": "log" },
+                      "debug-log": { "$ref": "log" }
+                    }
+                  },
+                  "data-server": {
+                    "type": "group",
+                    "settings": {
+                      "remote": { "type": "bool", "mandatory": true, "doc": "Use a remote CORBA data server instead of the local one." },
+                      "ior": { "type": "string", "mandatory": true, "doc": "IOR of the remote data server." },
+                      "grid-storage": {
+                        "type": "group",
+                        "settings": {
+                          "directory": { "$ref": "file", "mandatory": true, "doc": "Directory of the grid files." },
+                          "clean-up": {
+                            "type": "group",
+                            "doc": "Release grid files not accessed in a while; re-read when the configuration file changes.",
+                            "settings": {
+                              "age": { "type": "int64", "default": 86400, "min": 0, "unit": "seconds" },
+                              "checkInterval": { "type": "int64", "default": 600, "min": 0, "unit": "seconds" }
+                            }
+                          },
+                          "memoryMapCheckEnabled": { "type": "bool", "removed": "not read since smartmet-engine-grid 22.12 (filesys grid cache)" },
+                          "preloadEnabled": { "type": "bool", "removed": "not read since smartmet-engine-grid 22.12 (filesys grid cache)" },
+                          "preloadFile": { "type": "string", "removed": "not read since smartmet-engine-grid 22.12 (filesys grid cache)" },
+                          "preloadMemoryLock": { "type": "bool", "removed": "not read since smartmet-engine-grid 22.12 (filesys grid cache)" }
+                        }
+                      },
+                      "fileCache": {
+                        "type": "group",
+                        "doc": "Local copies of the grid files marked for caching.",
+                        "settings": {
+                          "enabled": { "type": "bool", "default": false },
+                          "directory": { "$ref": "file", "default": "/tmp" }
+                        }
+                      },
+                      "maxRectangleValues": { "type": "int64", "default": 100000000, "min": 0, "since": "26.12.4", "doc": "Maximum number of values (columns x rows) of one rectangle request of the local data server; larger requests fail with TOO_MANY_VALUES." },
+                      "eventGapWaitTime": { "type": "int", "min": 0, "unit": "seconds", "since": "26.12.4", "defaultDoc": "content-server.cache.eventGapWaitTime", "doc": "How long the local data server waits for a missing content event id before it reads everything again." },
+                      "processing-log": { "$ref": "log" },
+                      "debug-log": { "$ref": "log" },
+                      "caching": { "type": "bool", "removed": "not read since smartmet-engine-grid 24.9 (virtual grids removed)" },
+                      "subServers": { "type": "string", "removed": "not read since smartmet-engine-grid 24.9 (virtual grids removed)" },
+                      "virtualFiles": { "type": "group", "removed": "not read since smartmet-engine-grid 24.9 (virtual grids removed)" },
+                      "luaFiles": { "type": "array", "items": { "type": "string" }, "removed": "not read since smartmet-engine-grid 24.9 (virtual grids removed)" },
+                      "startup-cache": { "type": "group", "removed": "not read since smartmet-engine-grid 24.10; replaced by data-server.fileCache" }
+                    }
+                  },
+                  "query-server": {
+                    "type": "group",
+                    "settings": {
+                      "remote": { "type": "bool", "mandatory": true, "doc": "Use a remote CORBA query server instead of the local one." },
+                      "ior": { "type": "string", "mandatory": true, "doc": "IOR of the remote query server." },
+                      "producerFile": { "$ref": "file", "mandatory": true, "doc": "Producers and geometries served, in search order." },
+                      "heightConversionFile": { "$ref": "file", "default": "", "doc": "Level to metric height conversions." },
+                      "producerMappingFiles": { "$ref": "files", "mandatory": true, "doc": "Newbase producer mappings." },
+                      "producerStatusFile": { "$ref": "file", "default": "", "doc": "Newbase producer status file." },
+                      "checkGeometryStatus": { "type": "bool", "default": false, "doc": "Query only geometries marked ready." },
+                      "contentCache": { "$ref": "searchCache" },
+                      "contentSearchCache": { "$ref": "searchCache" },
+                      "mappingTargetKeyType": {
+                        "type": "int",
+                        "mandatory": true,
+                        "enum": [1, 2, 3, 4, 5, 6],
+                        "doc": "Key type of automatically added mappings: 1 FMI_ID, 2 FMI_NAME, 3 GRIB_ID, 4 NEWBASE_ID, 5 NEWBASE_NAME, 6 NETCDF_NAME."
+                      },
+                      "mappingLevelSimplification": {
+                        "type": "array",
+                        "items": { "type": "string" },
+                        "doc": "Level type ids whose mappings are simplified (read as text, converted to integers)."
+                      },
+                      "mappingUpdateFile": {
+                        "type": "group",
+                        "doc": "Files that unmapped parameters are added to.",
+                        "settings": {
+                          "fmi": { "$ref": "file", "mandatory": true },
+                          "newbase": { "$ref": "file", "mandatory": true },
+                          "netCdf": { "$ref": "file", "default": "" }
+                        }
+                      },
+                      "mappingFiles": { "$ref": "files", "mandatory": true, "doc": "Parameter mapping files." },
+                      "mappingAliasFiles": { "$ref": "files", "doc": "Mapping files used to generate unit conversion aliases." },
+                      "unitConversionFile": { "$ref": "file", "default": "" },
+                      "aliasFiles": { "$ref": "files", "mandatory": true, "doc": "Parameter and function alias files." },
+                      "luaFiles": { "$ref": "files", "mandatory": true, "doc": "Lua function files." },
+                      "dataServerMethodsEnabled": { "type": "bool", "default": false },
+                      "processing-log": { "$ref": "log" },
+                      "debug-log": { "$ref": "log" },
+                      "queryCache": { "type": "group", "removed": "not read since smartmet-engine-grid 26.4 (query cache removed)" }
+                    }
+                  },
+                  "browser": {
+                    "type": "group",
+                    "doc": "Grid engine pages of grid-admin; re-read when the configuration file changes.",
+                    "settings": {
+                      "enabled": { "type": "bool", "default": true },
+                      "flags": { "type": "int64", "default": 0, "min": 0, "doc": "Permission bits: 1 = content modification, 2 = log modification." }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

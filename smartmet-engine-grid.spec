@@ -4,7 +4,7 @@
 Summary: SmartMet grid engine
 Name: %{SPECNAME}
 Version: 26.12.4
-Release: 2%{?dist}.fmi
+Release: 3%{?dist}.fmi
 License: MIT
 Group: SmartMet/Engines
 URL: https://github.com/fmidev/smartmet-engine-grid
@@ -109,12 +109,19 @@ rm -rf $RPM_BUILD_ROOT
 %files -n %{SPECNAME}
 %defattr(0775,root,root,0775)
 %{_datadir}/smartmet/engines/%{DIRNAME}.so
+%defattr(0644,root,root,0755)
+%dir %{_datadir}/smartmet/config-schema
+%{_datadir}/smartmet/config-schema/engines.grid.json
 
 %files -n %{SPECNAME}-devel
 %defattr(0664,root,root,0775)
 %{_includedir}/smartmet/engines/%{DIRNAME}
 
 %changelog
+* Fri Dec 04 2026 Mika Heiskanen <mika.heiskanen@fmi.fi> - 26.12.4-3.fmi
+- Added a schema of the configuration settings, installed as /usr/share/smartmet/config-schema/engines.grid.json
+- Admin request gridmappingupdates: the lines of the automatic mapping files (mappingUpdateFile), for the configuration editor
+
 * Fri Dec 4 2026 Mika Heiskanen <mika.heiskanen@fmi.fi> - 26.12.4-2.fmi
 - Do not write extra fields to generated newbase mapping lines
 - Take the generated parameter mappings into use when they are written
