@@ -4,7 +4,7 @@
 Summary: SmartMet grid engine
 Name: %{SPECNAME}
 Version: 26.12.4
-Release: 1%{?dist}.fmi
+Release: 2%{?dist}.fmi
 License: MIT
 Group: SmartMet/Engines
 URL: https://github.com/fmidev/smartmet-engine-grid
@@ -23,7 +23,7 @@ BuildRoot: %{_tmppath}/%{name}-%{version}-%{release}-root-%(%{__id_u} -n)
 BuildRequires: rpm-build
 BuildRequires: gcc-c++
 BuildRequires: smartmet-library-spine-devel >= 26.12.3
-BuildRequires: smartmet-library-grid-content-devel >= 26.12.4
+BuildRequires: smartmet-library-grid-content-devel >= 26.12.4-3
 BuildRequires: smartmet-library-grid-files-devel >= 26.12.4
 BuildRequires: smartmet-library-macgyver-devel >= 26.12.3
 BuildRequires: make
@@ -34,7 +34,7 @@ BuildRequires: bzip2-devel
 BuildRequires: zlib-devel
 BuildRequires: postgresql15-devel
 Requires: %{smartmet_boost}-thread
-Requires: smartmet-library-grid-content >= 26.12.4
+Requires: smartmet-library-grid-content >= 26.12.4-3
 Requires: smartmet-library-grid-files >= 26.12.4
 Requires: smartmet-library-spine >= 26.12.3
 Requires: smartmet-library-macgyver >= 26.12.3
@@ -44,7 +44,7 @@ Requires: omniORB-devel
 #TestRequires: make
 #TestRequires: gdal312-devel
 #TestRequires: omniORB-devel
-#TestRequires: smartmet-library-grid-content-devel >= 26.12.4
+#TestRequires: smartmet-library-grid-content-devel >= 26.12.4-3
 #TestRequires: smartmet-library-grid-files-devel >= 26.12.4
 #TestRequires: smartmet-library-newbase-devel >= 26.12.3
 #TestRequires: smartmet-library-spine-devel >= 26.12.3
@@ -82,7 +82,7 @@ SmartMet grid engine
 Summary: SmartMet %{SPECNAME} development headers
 Group: SmartMet/Development
 Provides: %{SPECNAME}-devel
-Requires: smartmet-library-grid-content-devel >= 26.12.4
+Requires: smartmet-library-grid-content-devel >= 26.12.4-3
 Requires: %{SPECNAME} = %{version}-%{release}
 Requires: smartmet-library-spine-devel >= 26.12.3
 Requires: smartmet-library-macgyver-devel >= 26.12.3
@@ -115,6 +115,13 @@ rm -rf $RPM_BUILD_ROOT
 %{_includedir}/smartmet/engines/%{DIRNAME}
 
 %changelog
+* Fri Dec 4 2026 Mika Heiskanen <mika.heiskanen@fmi.fi> - 26.12.4-2.fmi
+- Do not write extra fields to generated newbase mapping lines
+- Take the generated parameter mappings into use when they are written
+- Configure the maximum number of values of a data server rectangle request
+- Configure how long the content cache waits for a missing event id
+- Pass the event gap wait time to the local data server too
+
 * Fri Dec 4 2026 Mika Heiskanen <mika.heiskanen@fmi.fi> - 26.12.4-1.fmi
 - Keep the browser enabled when the configuration is read again
 - Return the plain parameter name when an alias has no producer mapping
