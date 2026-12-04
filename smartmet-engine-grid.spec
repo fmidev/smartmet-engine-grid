@@ -3,8 +3,8 @@
 %define SPECNAME smartmet-engine-%{DIRNAME}
 Summary: SmartMet grid engine
 Name: %{SPECNAME}
-Version: 26.12.3
-Release: 2%{?dist}.fmi
+Version: 26.12.4
+Release: 1%{?dist}.fmi
 License: MIT
 Group: SmartMet/Engines
 URL: https://github.com/fmidev/smartmet-engine-grid
@@ -23,8 +23,8 @@ BuildRoot: %{_tmppath}/%{name}-%{version}-%{release}-root-%(%{__id_u} -n)
 BuildRequires: rpm-build
 BuildRequires: gcc-c++
 BuildRequires: smartmet-library-spine-devel >= 26.12.3
-BuildRequires: smartmet-library-grid-content-devel >= 26.12.3-2
-BuildRequires: smartmet-library-grid-files-devel >= 26.12.3-2
+BuildRequires: smartmet-library-grid-content-devel >= 26.12.4
+BuildRequires: smartmet-library-grid-files-devel >= 26.12.4
 BuildRequires: smartmet-library-macgyver-devel >= 26.12.3
 BuildRequires: make
 BuildRequires: omniORB-devel >= 4.3.0
@@ -34,8 +34,8 @@ BuildRequires: bzip2-devel
 BuildRequires: zlib-devel
 BuildRequires: postgresql15-devel
 Requires: %{smartmet_boost}-thread
-Requires: smartmet-library-grid-content >= 26.12.3-2
-Requires: smartmet-library-grid-files >= 26.12.3-2
+Requires: smartmet-library-grid-content >= 26.12.4
+Requires: smartmet-library-grid-files >= 26.12.4
 Requires: smartmet-library-spine >= 26.12.3
 Requires: smartmet-library-macgyver >= 26.12.3
 Requires: omniORB-devel
@@ -44,8 +44,8 @@ Requires: omniORB-devel
 #TestRequires: make
 #TestRequires: gdal312-devel
 #TestRequires: omniORB-devel
-#TestRequires: smartmet-library-grid-content-devel >= 26.12.3-2
-#TestRequires: smartmet-library-grid-files-devel >= 26.12.3-2
+#TestRequires: smartmet-library-grid-content-devel >= 26.12.4
+#TestRequires: smartmet-library-grid-files-devel >= 26.12.4
 #TestRequires: smartmet-library-newbase-devel >= 26.12.3
 #TestRequires: smartmet-library-spine-devel >= 26.12.3
 #TestRequires: smartmet-library-grid-files-test >= 26.11.25
@@ -82,7 +82,7 @@ SmartMet grid engine
 Summary: SmartMet %{SPECNAME} development headers
 Group: SmartMet/Development
 Provides: %{SPECNAME}-devel
-Requires: smartmet-library-grid-content-devel >= 26.12.3-2
+Requires: smartmet-library-grid-content-devel >= 26.12.4
 Requires: %{SPECNAME} = %{version}-%{release}
 Requires: smartmet-library-spine-devel >= 26.12.3
 Requires: smartmet-library-macgyver-devel >= 26.12.3
@@ -113,6 +113,10 @@ rm -rf $RPM_BUILD_ROOT
 %{_includedir}/smartmet/engines/%{DIRNAME}
 
 %changelog
+* Fri Dec 4 2026 Mika Heiskanen <mika.heiskanen@fmi.fi> - 26.12.4-1.fmi
+- Keep the browser enabled when the configuration is read again
+- Return the plain parameter name when an alias has no producer mapping
+
 * Thu Dec 3 2026 Mika Heiskanen <mika.heiskanen@fmi.fi> - 26.12.3-2.fmi
 - Do not crash on an empty item in the producer status file
 - Do not recurse forever on a producer alias referring to itself
