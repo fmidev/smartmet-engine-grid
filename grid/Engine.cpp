@@ -2513,7 +2513,7 @@ ContentTable Engine::getProducerInfo(std::optional<std::string> producer,const s
 
 /*! \brief Engine: Get the FMI parameter names (output1) and their alias names (output2) of the generation geometry. */
 
-void Engine::getGeometryParameterNames(const T::ProducerInfo& info,const T::GeometryInfo& geom,ContentServer::ServiceInterface& contentServer,std::ostringstream& output1,std::ostringstream& output2) const
+void Engine::getGeometryParameterNames(const T::ProducerInfo& info,const std::set<std::string>& paramKeyList,std::ostringstream& output1,std::ostringstream& output2) const
 {
   try
   {
@@ -2521,8 +2521,6 @@ void Engine::getGeometryParameterNames(const T::ProducerInfo& info,const T::Geom
       return;
 
     AutoReadLock lock(&mParameterMappingDefinitions_modificationLock);
-    std::set<std::string> paramKeyList;
-    contentServer.getContentParamKeyListByGenerationAndGeometryId(0,geom.mGenerationId,geom.mGeometryId,T::ParamKeyTypeValue::FMI_NAME,paramKeyList);
 
 
     std::set<std::string> paramList;
@@ -2565,8 +2563,9 @@ void Engine::addGenerationInfoRows(Spine::Table& resultTable,uint& row,const T::
   {
     T::GeometryInfoList geometryInfoList;
     // If there are no geometry status information available, it is generated.
-    getGenerationGeometries(gInfo,contentServer,geometryInfoList);
+    bool cacheable = getGenerationGeometries(gInfo,contentServer,geometryInfoList);
 
+    const std::set<T::ParamLevelId> noLevelIds;
     uint geomLen = geometryInfoList.getLength();
     for (uint gg = 0; gg < geomLen; gg++)
     {
@@ -2574,13 +2573,13 @@ void Engine::addGenerationInfoRows(Spine::Table& resultTable,uint& row,const T::
       if (geom == nullptr ||  geom->mStatus != T::GeometryInfo::Status::Ready)
         continue;
 
-      std::set<std::string> contentTimeList;
-      contentServer.getContentTimeListByGenerationAndGeometryId(0,geom->mGenerationId,geom->mGeometryId,contentTimeList);
+      GeometryContent_sptr content = getGeometryContent(gInfo,*geom,cacheable,noLevelIds,true,contentServer);
+      const std::set<std::string>& contentTimeList = content->times;
 
       std::ostringstream output1;
       std::ostringstream output2;
 
-      getGeometryParameterNames(info,*geom,contentServer,output1,output2);
+      getGeometryParameterNames(info,content->paramKeys,output1,output2);
 
       uint slen = contentTimeList.size();
       if (slen > 0)

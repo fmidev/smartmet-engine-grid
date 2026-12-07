@@ -740,6 +740,61 @@ BOOST_AUTO_TEST_CASE(engine_metadata_content_is_kept)
       });
 }
 
+// The rows of the gridgenerations table of the producer: geometry, time steps, first and last time,
+// FMI parameters
+std::string generationRows(World &w)
+{
+  auto table = w.engine->getGenerationInfo(std::optional<std::string>(PRODUCER), "iso");
+  BOOST_TEST_REQUIRE(table.get() != nullptr);
+  std::ostringstream text;
+  for (auto row : table->rows())
+  {
+    for (std::size_t column : {1, 2, 4, 5, 7})
+      text << table->get(column, row, "") << ' ';
+    text << '\n';
+  }
+  return text.str();
+}
+
+// The gridgenerations table uses the contents kept for the engine metadata
+BOOST_AUTO_TEST_CASE(generation_info_content_is_kept)
+{
+  requireFixture(CONFIG);
+  requireFixture(PAL);
+  withFmiErrors(
+      []
+      {
+        // The rows before and after a content with a new forecast time is added
+        auto addContent = [](World &w)
+        {
+          auto before = generationRows(w);
+          T::ContentInfo c = w.contentInfo(0);
+          c.mMessageIndex = w.file.getNumberOfMessages();
+          c.setForecastTime("21000101T000000");
+          BOOST_TEST_REQUIRE(w.engine->getContentServer_sptr()->addContentInfo(0, c) == 0);
+          auto after = generationRows(w);
+          return std::make_pair(before, after);
+        };
+
+        std::string withoutRecords;
+        {
+          World w;
+          BOOST_TEST_REQUIRE(w.engine.get() != nullptr);
+          auto result = addContent(w);
+          withoutRecords = result.first;
+          BOOST_TEST(!result.first.empty());
+          BOOST_TEST(result.second.find("21000101T000000") != std::string::npos);
+        }
+        {
+          World w(false, "", "", "", true);
+          BOOST_TEST_REQUIRE(w.engine.get() != nullptr);
+          auto result = addContent(w);
+          BOOST_TEST(result.first == withoutRecords);
+          BOOST_TEST(result.second == result.first);
+        }
+      });
+}
+
 // The minimal configuration documented in the README for disabling the engine
 BOOST_AUTO_TEST_CASE(disabled_engine_minimal_config)
 {
