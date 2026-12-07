@@ -12,6 +12,7 @@
 #include <grid-content/contentServer/definition/ContentInfo.h>
 #include <grid-content/contentServer/definition/FileInfo.h>
 #include <grid-content/contentServer/definition/GenerationInfo.h>
+#include <grid-content/contentServer/definition/GeometryInfo.h>
 #include <grid-content/contentServer/definition/ProducerInfo.h>
 #include <grid-content/dataServer/definition/ServiceInterface.h>
 #include <grid-content/dataServer/implementation/ServiceImplementation.h>
@@ -84,10 +85,14 @@ struct World
   std::unique_ptr<TestEngine> engine;
   GRID::GridFile file;
 
-  // With autoMappings the only mapping file is the one the engine generates from the content
+  // With autoMappings the only mapping file is the one the engine generates from the content.
+  // With geometryRecords the content server has the geometry information of the generation (like
+  // radon2smartmet sets it), otherwise not (like filesys2smartmet).
   explicit World(bool autoMappings = false,
                  const std::string &dataServerSettings = "",
-                 const std::string &contentCacheSettings = "")
+                 const std::string &contentCacheSettings = "",
+                 const std::string &engineSettings = "",
+                 bool geometryRecords = false)
   {
     if (!exists(CONFIG) || !exists(PAL))
       return;  // the tests fail (or are skipped) on the missing fixtures
@@ -125,26 +130,12 @@ struct World
 
     std::string content;
     std::set<std::string> mappings;
+    std::set<T::GeometryId> geometryIds;
     for (uint i = 0; i < file.getNumberOfMessages(); i++)
     {
       GRID::Message *m = file.getMessageByIndex(i);
-      T::ContentInfo c;
-      c.mFileId = 1;
-      c.mMessageIndex = i;
-      c.mProducerId = 1;
-      c.mGenerationId = 1;
-      c.mFileType = m->getMessageType();
-      c.mFilePosition = m->getFilePosition();
-      c.mMessageSize = m->getMessageSize();
-      c.setForecastTime(m->getForecastTime());
-      c.mFmiParameterId = m->getFmiParameterId();
-      c.setFmiParameterName(m->getFmiParameterName());
-      c.mFmiParameterLevelId = m->getFmiParameterLevelId();
-      c.mParameterLevel = m->getGridParameterLevel();
-      c.mForecastType = m->getForecastType();
-      c.mForecastNumber = m->getForecastNumber();
-      c.mGeometryId = m->getGridGeometryId();
-      c.mSourceId = 100;
+      T::ContentInfo c = contentInfo(i);
+      geometryIds.insert(c.mGeometryId);
       content += c.getCsv() + "\n";
       mappings.insert(PRODUCER + ";" + m->getFmiParameterName() + ";2;" + m->getFmiParameterName() + ";" +
                       std::to_string(c.mGeometryId) + ";1;" + std::to_string(c.mFmiParameterLevelId) +
@@ -153,7 +144,22 @@ struct World
 
     writeFile(dir + "/producers.csv", producer.getCsv() + "\n");
     writeFile(dir + "/generations.csv", generation.getCsv() + "\n");
-    writeFile(dir + "/geometries.csv", "");
+    std::string geometries;
+    if (geometryRecords)
+    {
+      for (T::GeometryId geometryId : geometryIds)
+      {
+        T::GeometryInfo geometry;
+        geometry.mProducerId = 1;
+        geometry.mGenerationId = 1;
+        geometry.mGeometryId = geometryId;
+        geometry.mSourceId = 100;
+        geometry.mModificationTime = time(nullptr);
+        geometry.mStatus = T::GeometryInfo::Status::Ready;
+        geometries += geometry.getCsv() + "\n";
+      }
+    }
+    writeFile(dir + "/geometries.csv", geometries);
     writeFile(dir + "/files.csv", fileInfo.getCsv() + "\n");
     writeFile(dir + "/content.csv", content);
 
@@ -206,6 +212,8 @@ struct World
       boost::replace_all(conf,
                          "    requestForwardEnabled = false\n",
                          contentCacheSettings + "\n    requestForwardEnabled = false\n");
+    if (!engineSettings.empty())
+      boost::replace_first(conf, "grid :\n{\n", "grid :\n{\n" + engineSettings + "\n");
     writeFile(dir + "/grid-engine.conf", conf);
 
     engine = std::make_unique<TestEngine>((dir + "/grid-engine.conf").c_str());
@@ -219,6 +227,30 @@ struct World
     engine.reset();
     if (!dir.empty())
       std::filesystem::remove_all(dir);
+  }
+
+  // The content record of a message of the file
+  T::ContentInfo contentInfo(uint i)
+  {
+    GRID::Message *m = file.getMessageByIndex(i);
+    T::ContentInfo c;
+    c.mFileId = 1;
+    c.mMessageIndex = i;
+    c.mProducerId = 1;
+    c.mGenerationId = 1;
+    c.mFileType = m->getMessageType();
+    c.mFilePosition = m->getFilePosition();
+    c.mMessageSize = m->getMessageSize();
+    c.setForecastTime(m->getForecastTime());
+    c.mFmiParameterId = m->getFmiParameterId();
+    c.setFmiParameterName(m->getFmiParameterName());
+    c.mFmiParameterLevelId = m->getFmiParameterLevelId();
+    c.mParameterLevel = m->getGridParameterLevel();
+    c.mForecastType = m->getForecastType();
+    c.mForecastNumber = m->getForecastNumber();
+    c.mGeometryId = m->getGridGeometryId();
+    c.mSourceId = 100;
+    return c;
   }
 
   double direct(const std::string &param, const std::string &time, double lat, double lon)
@@ -630,6 +662,80 @@ BOOST_AUTO_TEST_CASE(event_gap_wait_time_reaches_the_cache_and_the_data_server)
           auto times = waitTimes(w);
           BOOST_TEST(times.first == 7U);
           BOOST_TEST(times.second == 3U);
+        }
+      });
+}
+
+// The engine metadata of the producer as text, and its forecast times
+std::pair<std::string, std::set<std::string>> engineMetadata(World &w)
+{
+  std::ostringstream text;
+  std::set<std::string> times;
+  for (const auto &md : w.engine->getEngineMetadata(PRODUCER.c_str()))
+  {
+    text << md.producerName << ' ' << md.generationId << ' ' << md.geometryId << ' ' << md.levelId << " times";
+    for (const auto &t : md.times)
+      text << ' ' << t;
+    text << " levels";
+    for (auto level : md.levels)
+      text << ' ' << level;
+    text << " parameters";
+    for (const auto &p : md.parameters)
+      text << ' ' << p.parameterName;
+    text << '\n';
+    times.insert(md.times.begin(), md.times.end());
+  }
+  return {text.str(), times};
+}
+
+// The content of a ready generation geometry is kept for the metadata requests while the
+// modification times of the generation and the geometry stay the same (or until the check
+// interval passes). Without geometry information in the content server (filesys2smartmet) or with
+// metadataCheckInterval = 0 the content is read for each request.
+BOOST_AUTO_TEST_CASE(engine_metadata_content_is_kept)
+{
+  requireFixture(CONFIG);
+  requireFixture(PAL);
+  withFmiErrors(
+      []
+      {
+        const std::string newTime = "21000101T000000";
+
+        // The metadata before and after a content with a new forecast time is added
+        auto addContent = [&newTime](World &w)
+        {
+          auto before = engineMetadata(w);
+          T::ContentInfo c = w.contentInfo(0);
+          c.mMessageIndex = w.file.getNumberOfMessages();
+          c.setForecastTime(newTime);
+          BOOST_TEST_REQUIRE(w.engine->getContentServer_sptr()->addContentInfo(0, c) == 0);
+          auto after = engineMetadata(w);
+          return std::make_pair(before, after);
+        };
+
+        std::string withoutRecords;
+        {
+          World w;
+          BOOST_TEST_REQUIRE(w.engine.get() != nullptr);
+          auto result = addContent(w);
+          withoutRecords = result.first.first;
+          BOOST_TEST(!result.first.second.empty());
+          BOOST_TEST(result.first.second.count(newTime) == 0U);
+          BOOST_TEST(result.second.second.count(newTime) == 1U);
+        }
+        {
+          World w(false, "", "", "", true);
+          BOOST_TEST_REQUIRE(w.engine.get() != nullptr);
+          auto result = addContent(w);
+          BOOST_TEST(result.first.first == withoutRecords);
+          BOOST_TEST(result.second.first == result.first.first);
+        }
+        {
+          World w(false, "", "", "  metadataCheckInterval = 0", true);
+          BOOST_TEST_REQUIRE(w.engine.get() != nullptr);
+          auto result = addContent(w);
+          BOOST_TEST(result.first.first == withoutRecords);
+          BOOST_TEST(result.second.second.count(newTime) == 1U);
         }
       });
 }

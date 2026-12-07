@@ -17,6 +17,10 @@
 #include <grid-files/common/Typedefs.h>
 #include <pthread.h>
 #include <atomic>
+#include <map>
+#include <mutex>
+#include <set>
+#include <tuple>
 #include <unordered_map>
 #include <spine/HTTP.h>
 #include <spine/TableFormatter.h>
@@ -56,6 +60,57 @@ struct HashRec
 };
 
 using ProducerHash_map = std::unordered_map<T::ProducerId,HashRec>;  //!< Maps each producer ID to its last-known content hash.
+
+
+/*! \brief Content of a ready generation geometry, read from the content server for the metadata.
+
+    The metadata requests (getEngineMetadata, gridgenerations) read the times, parameters and
+    levels of every ready generation geometry from the content server, which scans the contents
+    of the generation for each of them. The content of a geometry is kept while the modification
+    times of its generation and geometry stay the same, and it is read again and compared after
+    the check interval in case it changed without them changing. */
+struct GeometryContent
+{
+  /*! \brief Content of one level type. */
+  struct Level
+  {
+    std::set<std::string>   times;      //!< Forecast times.
+    std::set<std::string>   paramKeys;  //!< FMI parameter names (read only if there are times).
+    std::set<T::ParamLevel> levels;     //!< Level values (read only if there are times).
+
+    bool operator==(const Level& other) const
+    {
+      return times == other.times && paramKeys == other.paramKeys && levels == other.levels;
+    }
+  };
+
+  std::map<T::ParamLevelId,Level> levels;               //!< Level types read so far, also those without content.
+  bool                            allLevelsRead{false};  //!< Whether times and paramKeys of all levels have been read.
+  std::set<std::string>           times;                 //!< Forecast times of all levels.
+  std::set<std::string>           paramKeys;             //!< FMI parameter names of all levels.
+  time_t                          generationModificationTime{0};  //!< Modification time of the generation when read.
+  time_t                          geometryModificationTime{0};    //!< Modification time of the geometry when read.
+  time_t                          checkTime{0};          //!< When the content is to be read again and compared.
+
+  //! Whether the content read holds the same information as this one
+  bool sameContent(const GeometryContent& other) const
+  {
+    if (allLevelsRead && other.allLevelsRead && (times != other.times || paramKeys != other.paramKeys))
+      return false;
+    for (const auto& level : other.levels)
+    {
+      auto it = levels.find(level.first);
+      if (it != levels.end() && !(it->second == level.second))
+        return false;
+    }
+    return true;
+  }
+};
+
+using GeometryContent_sptr = std::shared_ptr<const GeometryContent>;  //!< Shared, immutable geometry content.
+
+/*! \brief Geometry contents by generation id, geometry id and level id of the geometry record. */
+using GeometryContent_map = std::map<std::tuple<T::GenerationId,T::GeometryId,T::ParamLevelId>,GeometryContent_sptr>;
 
 
 /*! \brief Configuration for one external content server source.
@@ -314,8 +369,11 @@ class Engine : public SmartMet::Spine::SmartMetEngine
     void                addAliasedParameterNames(const std::string& producerAlias,const T::ProducerInfo& pInfo,const T::GeometryInfo& geom,ContentServer::ServiceInterface& contentServer,std::set<std::string>& paramList1,std::set<std::string>& paramList2) const;  //!< Add the FMI parameter names of the geometry which have aliases.
     void                getExtParameterNames(const std::string& producerAlias,const std::vector<std::pair<uint,int>>& geometries,T::GeometryInfoList& tmpGeometryInfoList,ContentServer::ServiceInterface& contentServer,time_t& modTime,std::set<std::string>& paramList1,std::set<std::string>& paramList2) const;  //!< Get the modification time and the aliased parameter names of the geometries.
     void                addExtGenerationInfoRow(Spine::Table& resultTable,uint& row,const std::string& producerAlias,const std::string& key,const std::vector<std::pair<uint,int>>& geometries,T::GeometryInfoList& tmpGeometryInfoList,ContentServer::ServiceInterface& contentServer,const std::string& timeFormat,const Fmi::TimeFormatter* timeFormatter) const;  //!< Add the ext generation info row of an analysis time and geometry.
-    void                getGenerationGeometries(const T::GenerationInfo& gInfo,ContentServer::ServiceInterface& contentServer,T::GeometryInfoList& geometryInfoList) const;  //!< Get the geometries of the generation (from the content if not known).
-    void                addGeometryMetaData(std::list<MetaData>& metaDataList,const T::ProducerInfo& pInfo,const T::GenerationInfo& gInfo,const T::GeometryInfo& geom,const std::set<T::ParamLevelId>& levelIdList,ContentServer::ServiceInterface& contentServer) const;  //!< Add the metadata of each level type of the geometry.
+    bool                getGenerationGeometries(const T::GenerationInfo& gInfo,ContentServer::ServiceInterface& contentServer,T::GeometryInfoList& geometryInfoList) const;  //!< Get the geometries of the generation (from the content if not known, then returns false).
+    void                addGeometryMetaData(std::list<MetaData>& metaDataList,const T::ProducerInfo& pInfo,const T::GenerationInfo& gInfo,const T::GeometryInfo& geom,const GeometryContent& content,const std::set<T::ParamLevelId>& levelIdList) const;  //!< Add the metadata of each level type of the geometry.
+    GeometryContent_sptr getGeometryContent(const T::GenerationInfo& gInfo,const T::GeometryInfo& geom,bool cacheable,const std::set<T::ParamLevelId>& levelIdList,bool allLevels,ContentServer::ServiceInterface& contentServer) const;  //!< Get the content of a ready geometry (kept if cacheable).
+    bool                readGeometryContent(const T::GeometryInfo& geom,const std::set<T::ParamLevelId>& levelIdList,bool allLevels,ContentServer::ServiceInterface& contentServer,GeometryContent& content) const;  //!< Read the content of the level types (and of all levels) which are not yet in the content.
+    void                removeOldGeometryContents() const;  //!< Remove the contents of generations which no longer exist (the caller holds the producer info lock).
     void                addAnalysisTimeRows(const std::vector<std::string>& record,const std::map<std::string,uint>& counterList,const std::map<std::string,T::GenerationId>& generationList,ContentServer::ServiceInterface& contentServer,std::vector<std::vector<std::string>>& table) const;  //!< Add the analysis time rows of a producer status record.
 
     // Phase helpers for init().  Each handles one well-defined stage:
@@ -504,6 +562,10 @@ class Engine : public SmartMet::Spine::SmartMetEngine
     mutable ModificationLock                  mProducerHashMap_modificationLock;         //!< Lock protecting concurrent access to mProducerHashMap.
     mutable T::GenerationInfoList             mGenerationInfoList;                       //!< Cached list of known generations.
     mutable T::GeometryInfoList               mGeometryInfoList;                         //!< Cached list of known geometries.
+
+    uint                                      mMetadataCheckInterval;                    //!< Seconds the content of a geometry is kept for the metadata requests before it is read again and compared; 0 = not kept.
+    mutable GeometryContent_map               mGeometryContentCache;                     //!< Contents of ready geometries for the metadata requests.
+    mutable std::mutex                        mGeometryContentCache_mutex;               //!< Mutex protecting mGeometryContentCache.
 
     std::string                               mProducerStatusFile;                       //!< Path to the file recording per-producer status (enabled/disabled).
 

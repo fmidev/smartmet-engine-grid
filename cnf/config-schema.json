@@ -120,6 +120,7 @@
                 "type": "group",
                 "settings": {
                   "enabled": { "type": "bool", "default": true, "doc": "false disables the engine (no other setting is then read). Can be turned off while running, not on." },
+                  "metadataCheckInterval": { "type": "int", "default": 600, "min": 0, "unit": "seconds", "doc": "The engine metadata keeps the content of a ready generation geometry while the modification times of the generation and the geometry stay the same, and reads it again and compares it within this time; 0 = read for each request. Generations without geometry information (filesys2smartmet) are read for each request." },
                   "contour": {
                     "type": "group",
                     "settings": {

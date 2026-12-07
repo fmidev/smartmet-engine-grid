@@ -26,6 +26,7 @@
 #include <chrono>
 #include <functional>
 #include <memory>
+#include <random>
 #include <thread>
 #include <unistd.h>
 
@@ -291,6 +292,7 @@ Engine::Engine(const char* theConfigFile)
     mFileCacheMaxFirstWaitTime = 0;
     mContentUpdateInterval = 180;
     mEventGapWaitTime = 30;
+    mMetadataCheckInterval = 600;
     mDataServerEventGapWaitTime = 30;
     mBrowserEnabled = true;
     mBrowserFlags = 0;
@@ -422,6 +424,8 @@ Engine::Engine(const char* theConfigFile)
     configurationFile.getAttributeValue("smartmet.engine.grid.content-server.cache.fileCache.maxWaitTime", mFileCacheMaxWaitTime);
     configurationFile.getAttributeValue("smartmet.engine.grid.content-server.cache.contentUpdateInterval", mContentUpdateInterval);
     configurationFile.getAttributeValue("smartmet.engine.grid.content-server.cache.eventGapWaitTime", mEventGapWaitTime);
+
+    configurationFile.getAttributeValue("smartmet.engine.grid.metadataCheckInterval", mMetadataCheckInterval);
 
     configurationFile.getAttributeValue("smartmet.engine.grid.content-server.processing-log.enabled", mContentServerProcessingLogEnabled);
     configurationFile.getAttributeValue("smartmet.engine.grid.content-server.processing-log.file", mContentServerProcessingLogFile);
@@ -3101,14 +3105,17 @@ void Engine::addProducerMetaData(std::list<MetaData>& metaDataList,const T::Prod
       if (deletionTime == 0 || (currentTime + 120) < deletionTime)
       {
         T::GeometryInfoList geometryInfoList;
-        getGenerationGeometries(*gInfo,contentServer,geometryInfoList);
+        bool cacheable = getGenerationGeometries(*gInfo,contentServer,geometryInfoList);
 
         uint geomLen = geometryInfoList.getLength();
         for (uint gg = 0; gg < geomLen; gg++)
         {
           T::GeometryInfo *geom = geometryInfoList.getGeometryInfoByIndex(gg);
           if (geom != nullptr &&  geom->mStatus == T::GeometryInfo::Status::Ready)
-            addGeometryMetaData(metaDataList,pInfo,*gInfo,*geom,levelIdList,contentServer);
+          {
+            GeometryContent_sptr content = getGeometryContent(*gInfo,*geom,cacheable,levelIdList,false,contentServer);
+            addGeometryMetaData(metaDataList,pInfo,*gInfo,*geom,*content,levelIdList);
+          }
         }
       }
     }
@@ -3121,34 +3128,35 @@ void Engine::addProducerMetaData(std::list<MetaData>& metaDataList,const T::Prod
 
 
 
-/*! \brief Engine: Get the geometries of the generation (from the content if not known). */
+/*! \brief Engine: Get the geometries of the generation (from the content if not known). Returns false if the geometries were made up from the content. */
 
-void Engine::getGenerationGeometries(const T::GenerationInfo& gInfo,ContentServer::ServiceInterface& contentServer,T::GeometryInfoList& geometryInfoList) const
+bool Engine::getGenerationGeometries(const T::GenerationInfo& gInfo,ContentServer::ServiceInterface& contentServer,T::GeometryInfoList& geometryInfoList) const
 {
   try
   {
     mGeometryInfoList.getGeometryInfoListByGenerationId(gInfo.mGenerationId,geometryInfoList);
 
     uint geomLen = geometryInfoList.getLength();
-    if (geomLen == 0)
+    if (geomLen > 0)
+      return true;
+
+    std::set<T::GeometryId> geometryIdList;
+    contentServer.getContentGeometryIdListByGenerationId(0,gInfo.mGenerationId,geometryIdList);
+    if (!geometryIdList.empty())
     {
-      std::set<T::GeometryId> geometryIdList;
-      contentServer.getContentGeometryIdListByGenerationId(0,gInfo.mGenerationId,geometryIdList);
-      if (!geometryIdList.empty())
+      for (int gi : geometryIdList)
       {
-        for (int gi : geometryIdList)
-        {
-          auto *geom = new T::GeometryInfo();
-          geom->mProducerId = gInfo.mProducerId;
-          geom->mGenerationId = gInfo.mGenerationId;
-          geom->mGeometryId = gi;
-          geom->mModificationTime = gInfo.mModificationTime;
-          geom->mDeletionTime = gInfo.mDeletionTime;
-          geom->mStatus = gInfo.mStatus;
-          geometryInfoList.addGeometryInfo(geom);
-        }
+        auto *geom = new T::GeometryInfo();
+        geom->mProducerId = gInfo.mProducerId;
+        geom->mGenerationId = gInfo.mGenerationId;
+        geom->mGeometryId = gi;
+        geom->mModificationTime = gInfo.mModificationTime;
+        geom->mDeletionTime = gInfo.mDeletionTime;
+        geom->mStatus = gInfo.mStatus;
+        geometryInfoList.addGeometryInfo(geom);
       }
     }
+    return false;
   }
   catch (...)
   {
@@ -3160,45 +3168,215 @@ void Engine::getGenerationGeometries(const T::GenerationInfo& gInfo,ContentServe
 
 /*! \brief Engine: Add the metadata of each level type of the geometry. */
 
-void Engine::addGeometryMetaData(std::list<MetaData>& metaDataList,const T::ProducerInfo& pInfo,const T::GenerationInfo& gInfo,const T::GeometryInfo& geom,const std::set<T::ParamLevelId>& levelIdList,ContentServer::ServiceInterface& contentServer) const
+void Engine::addGeometryMetaData(std::list<MetaData>& metaDataList,const T::ProducerInfo& pInfo,const T::GenerationInfo& gInfo,const T::GeometryInfo& geom,const GeometryContent& content,const std::set<T::ParamLevelId>& levelIdList) const
 {
   try
   {
     for (short levelId : levelIdList)
     {
+      auto level = content.levels.find(levelId);
+      if (level == content.levels.end() || level->second.times.empty())
+        continue;
+
       MetaData metaData;
-      contentServer.getContentTimeListByGenerationGeometryAndLevelId(0,geom.mGenerationId,geom.mGeometryId,levelId,metaData.times);
-      uint slen = metaData.times.size();
-      if (slen > 0)
+      metaData.times = level->second.times;
+      metaData.levels = level->second.levels;
+
+      metaData.producerId = pInfo.mProducerId;
+      metaData.producerName = pInfo.mName;
+      metaData.producerDescription = pInfo.mDescription;
+      metaData.generationId = gInfo.mGenerationId;
+      metaData.analysisTime = gInfo.mAnalysisTime;
+      metaData.geometryId = geom.mGeometryId;
+
+      setGeometryMetaData(metaData,geom.mGeometryId);
+
+      metaData.levelId = levelId;
+
+      Identification::LevelDef levelDef;
+      if (Identification::gridDef.getFmiLevelDef(levelId,levelDef))
       {
-        std::set<std::string> paramKeyList;
-        contentServer.getContentParamKeyListByGenerationGeometryAndLevelId(0,geom.mGenerationId,geom.mGeometryId,levelId,T::ParamKeyTypeValue::FMI_NAME,paramKeyList);
-        contentServer.getContentLevelListByGenerationGeometryAndLevelId(0,geom.mGenerationId,geom.mGeometryId,levelId,metaData.levels);
-
-        metaData.producerId = pInfo.mProducerId;
-        metaData.producerName = pInfo.mName;
-        metaData.producerDescription = pInfo.mDescription;
-        metaData.generationId = gInfo.mGenerationId;
-        metaData.analysisTime = gInfo.mAnalysisTime;
-        metaData.geometryId = geom.mGeometryId;
-
-        setGeometryMetaData(metaData,geom.mGeometryId);
-
-        metaData.levelId = levelId;
-
-        Identification::LevelDef levelDef;
-        if (Identification::gridDef.getFmiLevelDef(levelId,levelDef))
-        {
-          metaData.levelName = levelDef.mName;
-          metaData.levelDescription = levelDef.mDescription;
-        }
-
-
-        //std::cout << metaData.producerName << ":" << metaData.analysisTime << ":" << metaData.geometryId << ":" << metaData.levelId << " Levels : " << metaData.levels.size() <<  " Times : " << metaData.times.size() << " Params : " << paramKeyList.size() << "\n";
-
-        setParameterMetaData(metaData,paramKeyList);
-        metaDataList.push_back(metaData);
+        metaData.levelName = levelDef.mName;
+        metaData.levelDescription = levelDef.mDescription;
       }
+
+      setParameterMetaData(metaData,level->second.paramKeys);
+      metaDataList.push_back(metaData);
+    }
+  }
+  catch (...)
+  {
+    throw Fmi::Exception(BCP, "Operation failed!", nullptr);
+  }
+}
+
+
+
+/*! \brief Engine: Read the content of the level types (and of all levels if requested) which are not yet in the content. Returns false if a request to the content server failed. */
+
+bool Engine::readGeometryContent(const T::GeometryInfo& geom,const std::set<T::ParamLevelId>& levelIdList,bool allLevels,ContentServer::ServiceInterface& contentServer,GeometryContent& content) const
+{
+  try
+  {
+    bool ok = true;
+    auto check = [&ok](int result) { ok = ok && (result == ContentServer::Result::OK); };
+
+    for (T::ParamLevelId levelId : levelIdList)
+    {
+      if (content.levels.find(levelId) != content.levels.end())
+        continue;
+
+      GeometryContent::Level level;
+      check(contentServer.getContentTimeListByGenerationGeometryAndLevelId(0,geom.mGenerationId,geom.mGeometryId,levelId,level.times));
+      if (!level.times.empty())
+      {
+        check(contentServer.getContentParamKeyListByGenerationGeometryAndLevelId(0,geom.mGenerationId,geom.mGeometryId,levelId,T::ParamKeyTypeValue::FMI_NAME,level.paramKeys));
+        check(contentServer.getContentLevelListByGenerationGeometryAndLevelId(0,geom.mGenerationId,geom.mGeometryId,levelId,level.levels));
+      }
+      content.levels.emplace(levelId,std::move(level));
+    }
+
+    if (allLevels && !content.allLevelsRead)
+    {
+      check(contentServer.getContentTimeListByGenerationAndGeometryId(0,geom.mGenerationId,geom.mGeometryId,content.times));
+      check(contentServer.getContentParamKeyListByGenerationAndGeometryId(0,geom.mGenerationId,geom.mGeometryId,T::ParamKeyTypeValue::FMI_NAME,content.paramKeys));
+      content.allLevelsRead = true;
+    }
+    return ok;
+  }
+  catch (...)
+  {
+    throw Fmi::Exception(BCP, "Operation failed!", nullptr);
+  }
+}
+
+
+
+/*! \brief Engine: Get the content of a ready geometry for the metadata requests.
+
+    The content is kept if the geometry is cacheable (the content server has its geometry
+    information) and has a modification time: feeds which do not set the geometry information,
+    such as filesys2smartmet, add files to ready generations without changing any modification
+    time. A kept content is used while the modification times of the generation and the geometry
+    stay the same, and read again and compared when its check time has passed. The check times
+    are spread over the second half of the check interval so that the contents read at the same
+    time are not all read again at the same time. */
+
+GeometryContent_sptr Engine::getGeometryContent(const T::GenerationInfo& gInfo,const T::GeometryInfo& geom,bool cacheable,const std::set<T::ParamLevelId>& levelIdList,bool allLevels,ContentServer::ServiceInterface& contentServer) const
+{
+  try
+  {
+    if (!cacheable || mMetadataCheckInterval == 0 || geom.mModificationTime == 0)
+    {
+      auto content = std::make_shared<GeometryContent>();
+      readGeometryContent(geom,levelIdList,allLevels,contentServer,*content);
+      return content;
+    }
+
+    const auto key = std::make_tuple(geom.mGenerationId,geom.mGeometryId,geom.mLevelId);
+    const time_t now = time(nullptr);
+
+    GeometryContent_sptr old;
+    {
+      std::lock_guard<std::mutex> lock(mGeometryContentCache_mutex);
+      auto it = mGeometryContentCache.find(key);
+      if (it != mGeometryContentCache.end())
+        old = it->second;
+    }
+
+    const bool unchanged = old && old->generationModificationTime == gInfo.mModificationTime &&
+                           old->geometryModificationTime == geom.mModificationTime;
+    const bool recheck = unchanged && now >= old->checkTime;
+
+    std::shared_ptr<GeometryContent> content;
+    bool ok = true;
+
+    if (unchanged && !recheck)
+    {
+      bool complete = (!allLevels || old->allLevelsRead);
+      for (auto it = levelIdList.begin(); complete && it != levelIdList.end(); ++it)
+        complete = (old->levels.find(*it) != old->levels.end());
+      if (complete)
+        return old;
+
+      // Read the level types or all levels not yet read
+      content = std::make_shared<GeometryContent>(*old);
+      ok = readGeometryContent(geom,levelIdList,allLevels,contentServer,*content);
+    }
+    else
+    {
+      content = std::make_shared<GeometryContent>();
+      content->generationModificationTime = gInfo.mModificationTime;
+      content->geometryModificationTime = geom.mModificationTime;
+
+      static thread_local std::minstd_rand generator(
+          static_cast<std::minstd_rand::result_type>(now ^ std::hash<std::thread::id>{}(std::this_thread::get_id())));
+      std::uniform_int_distribution<uint> spread(0, mMetadataCheckInterval / 2);
+      content->checkTime = now + (mMetadataCheckInterval - mMetadataCheckInterval / 2) + spread(generator);
+
+      // A recheck reads also the parts read earlier for other requests
+      std::set<T::ParamLevelId> levels = levelIdList;
+      bool all = allLevels;
+      if (recheck)
+      {
+        for (const auto& level : old->levels)
+          levels.insert(level.first);
+        all = all || old->allLevelsRead;
+      }
+
+      ok = readGeometryContent(geom,levels,all,contentServer,*content);
+
+      if (ok && recheck && !content->sameContent(*old))
+      {
+        std::cout << Spine::log_time_str() << " Grid-engine: the content of generation " << gInfo.mName
+                  << " geometry " << geom.mGeometryId << " changed without a change of its modification time"
+                  << std::endl;
+      }
+    }
+
+    // No content at all is not kept: the content cache returns no content while it is reloaded
+    bool empty = !content->allLevelsRead || content->times.empty();
+    for (auto it = content->levels.begin(); empty && it != content->levels.end(); ++it)
+      empty = it->second.times.empty();
+
+    if (ok && !empty)
+    {
+      std::lock_guard<std::mutex> lock(mGeometryContentCache_mutex);
+      mGeometryContentCache[key] = content;
+    }
+
+    return content;
+  }
+  catch (...)
+  {
+    throw Fmi::Exception(BCP, "Operation failed!", nullptr);
+  }
+}
+
+
+
+/*! \brief Engine: Remove the kept contents of the generations which no longer exist (the caller holds the producer info lock). */
+
+void Engine::removeOldGeometryContents() const
+{
+  try
+  {
+    std::set<T::GenerationId> generations;
+    uint len = mGenerationInfoList.getLength();
+    for (uint t = 0; t < len; t++)
+    {
+      T::GenerationInfo *gInfo = mGenerationInfoList.getGenerationInfoByIndex(t);
+      if (gInfo != nullptr)
+        generations.insert(gInfo->mGenerationId);
+    }
+
+    std::lock_guard<std::mutex> lock(mGeometryContentCache_mutex);
+    for (auto it = mGeometryContentCache.begin(); it != mGeometryContentCache.end();)
+    {
+      if (generations.find(std::get<0>(it->first)) == generations.end())
+        it = mGeometryContentCache.erase(it);
+      else
+        ++it;
     }
   }
   catch (...)
@@ -3237,6 +3415,7 @@ std::list<MetaData> Engine::getEngineMetadata(const char *producerName) const
         addProducerMetaData(metaDataList,*pInfo,*contentServer,currentTime);
     }
 
+    removeOldGeometryContents();
 
     return metaDataList;
   }
@@ -4610,6 +4789,11 @@ void Engine::updateProcessing()
               {
                 AutoWriteLock lock(&mProducerHashMap_modificationLock);
                 mProducerHashMap.clear();
+              }
+
+              {
+                std::lock_guard<std::mutex> lock(mGeometryContentCache_mutex);
+                mGeometryContentCache.clear();
               }
             }
           }
