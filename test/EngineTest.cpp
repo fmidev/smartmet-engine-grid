@@ -37,10 +37,12 @@
 #include <memory>
 #include <set>
 #include <sstream>
+#include <thread>
 #include <cstdlib>
 #include <algorithm>
 #include <cmath>
 #include <map>
+#include <chrono>
 #include <optional>
 #include <string>
 #include <vector>
@@ -631,6 +633,71 @@ BOOST_AUTO_TEST_CASE(event_gap_wait_time_reaches_the_cache_and_the_data_server)
           BOOST_TEST(times.first == 7U);
           BOOST_TEST(times.second == 3U);
         }
+      });
+}
+
+// With the content cache the metadata of the engine comes from the content summaries the cache
+// builds when it updates its search structure; without it from the requests of the content of each
+// geometry and level type. Both must give the same metadata and generation table.
+BOOST_AUTO_TEST_CASE(engine_metadata_from_the_content_summaries)
+{
+  requireFixture(CONFIG);
+  requireFixture(PAL);
+  withFmiErrors(
+      []
+      {
+        auto metadata = [](World &w)
+        {
+          std::ostringstream out;
+          for (auto &md : w.engine->getEngineMetadata(""))
+            md.print(out, 0, 0);
+          return out.str();
+        };
+        auto generationTable = [](World &w)
+        {
+          auto table = w.engine->getGenerationInfo(std::nullopt, "iso");
+          BOOST_TEST_REQUIRE(table.get() != nullptr);
+          std::string out;
+          for (std::size_t j = 0; j <= table->maxj(); j++)
+          {
+            for (std::size_t i = 0; i <= table->maxi(); i++)
+              out += table->get(i, j, "") + ";";
+            out += "\n";
+          }
+          return out;
+        };
+
+        std::string expectedMetadata;
+        std::string expectedTable;
+        {
+          auto &w = theWorld();
+          T::GeometrySummaryMap_sptr summaries;
+          BOOST_TEST(w.engine->getContentServer_sptr()->getGeometrySummaries(0, summaries) ==
+                     ContentServer::Result::NOT_IMPLEMENTED);
+          expectedMetadata = metadata(w);
+          expectedTable = generationTable(w);
+        }
+        BOOST_TEST_REQUIRE(!expectedMetadata.empty());
+        BOOST_TEST_REQUIRE(expectedTable.find(PRODUCER) != std::string::npos);
+
+        World w(false, "", "    eventGapWaitTime = 7");
+        BOOST_TEST_REQUIRE(w.engine.get() != nullptr);
+        auto contentServer = w.engine->getContentServer_sptr();
+
+        // The cache reads the content source in its own thread
+        T::GeometrySummaryMap_sptr summaries;
+        for (int i = 0; i < 100; i++)
+        {
+          if (contentServer->getGeometrySummaries(0, summaries) == ContentServer::Result::OK &&
+              !summaries->empty())
+            break;
+          std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        }
+        BOOST_TEST_REQUIRE(summaries != nullptr);
+        BOOST_TEST_REQUIRE(!summaries->empty());
+
+        BOOST_TEST(metadata(w) == expectedMetadata);
+        BOOST_TEST(generationTable(w) == expectedTable);
       });
 }
 
