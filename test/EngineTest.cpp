@@ -796,6 +796,37 @@ BOOST_AUTO_TEST_CASE(generation_info_content_is_kept)
 }
 
 // The minimal configuration documented in the README for disabling the engine
+BOOST_AUTO_TEST_CASE(geometry_content_changes_are_described)
+{
+  using Content = SmartMet::Engine::Grid::GeometryContent;
+  Content oldContent;
+  oldContent.allLevelsRead = true;
+  oldContent.times = {"20261208T000000", "20261208T010000"};
+  oldContent.paramKeys = {"T-K"};
+  oldContent.levels[1].times = oldContent.times;
+  oldContent.levels[1].levels = {0};
+  oldContent.levels[2].times = {"20261208T000000"};
+
+  Content newContent = oldContent;
+  BOOST_TEST(newContent.describeChanges(oldContent).empty());
+
+  newContent.times = {"20261208T010000", "20261208T020000", "20261208T030000", "20261208T040000",
+                      "20261208T050000"};
+  newContent.paramKeys = {"T-K", "RH-PRCNT"};
+  newContent.levels[1].levels = {0, 2};
+  // A level type read only in one of the contents is not compared
+  newContent.levels.erase(2);
+  newContent.levels[3].times = {"20261208T000000"};
+
+  BOOST_TEST(newContent.describeChanges(oldContent) ==
+             " times added 4 (20261208T020000, 20261208T030000, 20261208T040000, ...) removed 1 "
+             "(20261208T000000); parameters added 1 (RH-PRCNT); level type 1 levels added 1 (2)");
+
+  // Without the summary of all levels in both only the level types are compared
+  oldContent.allLevelsRead = false;
+  BOOST_TEST(newContent.describeChanges(oldContent) == " level type 1 levels added 1 (2)");
+}
+
 BOOST_AUTO_TEST_CASE(disabled_engine_minimal_config)
 {
   withFmiErrors(

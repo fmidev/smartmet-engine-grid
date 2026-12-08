@@ -20,6 +20,7 @@
 #include <map>
 #include <mutex>
 #include <set>
+#include <string>
 #include <tuple>
 #include <unordered_map>
 #include <spine/HTTP.h>
@@ -91,6 +92,7 @@ struct GeometryContent
   time_t                          generationModificationTime{0};  //!< Modification time of the generation when read.
   time_t                          geometryModificationTime{0};    //!< Modification time of the geometry when read.
   time_t                          checkTime{0};          //!< When the content is to be read again and compared.
+  time_t                          readTime{0};           //!< When the content was read (the parts read later not counted).
 
   //! Whether the content read holds the same information as this one
   bool sameContent(const GeometryContent& other) const
@@ -105,6 +107,9 @@ struct GeometryContent
     }
     return true;
   }
+
+  //! The differences from an earlier content, for the log: the items added and removed
+  std::string describeChanges(const GeometryContent& old) const;
 };
 
 using GeometryContent_sptr = std::shared_ptr<const GeometryContent>;  //!< Shared, immutable geometry content.

@@ -23,11 +23,15 @@
 #include <macgyver/TimeFormatter.h>
 #include <spine/Convenience.h>
 #include <spine/Reactor.h>
+#include <algorithm>
 #include <chrono>
 #include <functional>
+#include <iterator>
 #include <memory>
 #include <random>
+#include <sstream>
 #include <thread>
+#include <vector>
 #include <unistd.h>
 
 #include <unordered_set>
@@ -3211,6 +3215,75 @@ void Engine::addGeometryMetaData(std::list<MetaData>& metaDataList,const T::Prod
 
 
 
+namespace
+{
+/*! \brief Write the items added to and removed from a set, at most three of each by name. */
+
+template <typename Item>
+void describeSetChanges(std::ostringstream& out,const char* what,const std::set<Item>& oldItems,const std::set<Item>& newItems)
+{
+  std::vector<Item> added;
+  std::vector<Item> removed;
+  std::set_difference(newItems.begin(),newItems.end(),oldItems.begin(),oldItems.end(),std::back_inserter(added));
+  std::set_difference(oldItems.begin(),oldItems.end(),newItems.begin(),newItems.end(),std::back_inserter(removed));
+  if (added.empty() && removed.empty())
+    return;
+
+  auto list = [&out](const char* label,const std::vector<Item>& items)
+  {
+    if (items.empty())
+      return;
+    out << " " << label << " " << items.size() << " (";
+    const std::size_t shown = std::min<std::size_t>(items.size(),3);
+    for (std::size_t i = 0; i < shown; i++)
+      out << (i > 0 ? ", " : "") << items[i];
+    if (items.size() > shown)
+      out << ", ...";
+    out << ")";
+  };
+
+  if (out.tellp() > 0)
+    out << ";";
+  out << " " << what;
+  list("added",added);
+  list("removed",removed);
+}
+}  // namespace
+
+
+
+/*! \brief GeometryContent: The differences from an earlier content, for the log. Only the parts read in both are compared. */
+
+std::string GeometryContent::describeChanges(const GeometryContent& old) const
+{
+  try
+  {
+    std::ostringstream out;
+    if (allLevelsRead && old.allLevelsRead)
+    {
+      describeSetChanges(out,"times",old.times,times);
+      describeSetChanges(out,"parameters",old.paramKeys,paramKeys);
+    }
+    for (const auto& oldLevel : old.levels)
+    {
+      auto it = levels.find(oldLevel.first);
+      if (it == levels.end() || it->second == oldLevel.second)
+        continue;
+      const std::string prefix = "level type " + std::to_string(oldLevel.first) + " ";
+      describeSetChanges(out,(prefix + "times").c_str(),oldLevel.second.times,it->second.times);
+      describeSetChanges(out,(prefix + "parameters").c_str(),oldLevel.second.paramKeys,it->second.paramKeys);
+      describeSetChanges(out,(prefix + "levels").c_str(),oldLevel.second.levels,it->second.levels);
+    }
+    return out.str();
+  }
+  catch (...)
+  {
+    throw Fmi::Exception(BCP, "Operation failed!", nullptr);
+  }
+}
+
+
+
 /*! \brief Engine: Read the content of the level types (and of all levels if requested) which are not yet in the content. Returns false if a request to the content server failed. */
 
 bool Engine::readGeometryContent(const T::GeometryInfo& geom,const std::set<T::ParamLevelId>& levelIdList,bool allLevels,ContentServer::ServiceInterface& contentServer,GeometryContent& content) const
@@ -3312,6 +3385,7 @@ GeometryContent_sptr Engine::getGeometryContent(const T::GenerationInfo& gInfo,c
           static_cast<std::minstd_rand::result_type>(now ^ std::hash<std::thread::id>{}(std::this_thread::get_id())));
       std::uniform_int_distribution<uint> spread(0, mMetadataCheckInterval / 2);
       content->checkTime = now + (mMetadataCheckInterval - mMetadataCheckInterval / 2) + spread(generator);
+      content->readTime = now;
 
       // A recheck reads also the parts read earlier for other requests
       std::set<T::ParamLevelId> levels = levelIdList;
@@ -3328,8 +3402,10 @@ GeometryContent_sptr Engine::getGeometryContent(const T::GenerationInfo& gInfo,c
       if (ok && recheck && !content->sameContent(*old))
       {
         std::cout << Spine::log_time_str() << " Grid-engine: the content of generation " << gInfo.mName
-                  << " geometry " << geom.mGeometryId << " changed without a change of its modification time"
-                  << std::endl;
+                  << " geometry " << geom.mGeometryId << " level type " << geom.mLevelId
+                  << " changed without a change of its modification time "
+                  << utcTimeFromTimeT(geom.mModificationTime) << " during the " << (now - old->readTime)
+                  << " s since it was read:" << content->describeChanges(*old) << std::endl;
       }
     }
 
