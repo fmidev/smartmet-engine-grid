@@ -23,7 +23,7 @@ BuildRoot: %{_tmppath}/%{name}-%{version}-%{release}-root-%(%{__id_u} -n)
 BuildRequires: rpm-build
 BuildRequires: gcc-c++
 BuildRequires: smartmet-library-spine-devel >= 26.12.3
-BuildRequires: smartmet-library-grid-content-devel >= 26.12.4-3
+BuildRequires: smartmet-library-grid-content-devel >= 26.12.9-1
 BuildRequires: smartmet-library-grid-files-devel >= 26.12.4
 BuildRequires: smartmet-library-macgyver-devel >= 26.12.3
 BuildRequires: make
@@ -34,7 +34,7 @@ BuildRequires: bzip2-devel
 BuildRequires: zlib-devel
 BuildRequires: postgresql15-devel
 Requires: %{smartmet_boost}-thread
-Requires: smartmet-library-grid-content >= 26.12.4-3
+Requires: smartmet-library-grid-content >= 26.12.9-1
 Requires: smartmet-library-grid-files >= 26.12.4
 Requires: smartmet-library-spine >= 26.12.3
 Requires: smartmet-library-macgyver >= 26.12.3
@@ -44,7 +44,7 @@ Requires: omniORB-devel
 #TestRequires: make
 #TestRequires: gdal312-devel
 #TestRequires: omniORB-devel
-#TestRequires: smartmet-library-grid-content-devel >= 26.12.4-3
+#TestRequires: smartmet-library-grid-content-devel >= 26.12.9-1
 #TestRequires: smartmet-library-grid-files-devel >= 26.12.4
 #TestRequires: smartmet-library-newbase-devel >= 26.12.3
 #TestRequires: smartmet-library-spine-devel >= 26.12.3

@@ -25,6 +25,7 @@
 #include <spine/Reactor.h>
 #include <chrono>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <thread>
 #include <unistd.h>
@@ -2509,7 +2510,7 @@ ContentTable Engine::getProducerInfo(std::optional<std::string> producer,const s
 
 /*! \brief Engine: Get the FMI parameter names (output1) and their alias names (output2) of the generation geometry. */
 
-void Engine::getGeometryParameterNames(const T::ProducerInfo& info,const T::GeometryInfo& geom,ContentServer::ServiceInterface& contentServer,std::ostringstream& output1,std::ostringstream& output2) const
+void Engine::getGeometryParameterNames(const T::ProducerInfo& info,const T::GeometryInfo& geom,ContentServer::ServiceInterface& contentServer,const T::GeometrySummary* summary,std::ostringstream& output1,std::ostringstream& output2) const
 {
   try
   {
@@ -2518,7 +2519,10 @@ void Engine::getGeometryParameterNames(const T::ProducerInfo& info,const T::Geom
 
     AutoReadLock lock(&mParameterMappingDefinitions_modificationLock);
     std::set<std::string> paramKeyList;
-    contentServer.getContentParamKeyListByGenerationAndGeometryId(0,geom.mGenerationId,geom.mGeometryId,T::ParamKeyTypeValue::FMI_NAME,paramKeyList);
+    if (summary != nullptr)
+      paramKeyList = summary->mParamKeys;
+    else
+      contentServer.getContentParamKeyListByGenerationAndGeometryId(0,geom.mGenerationId,geom.mGeometryId,T::ParamKeyTypeValue::FMI_NAME,paramKeyList);
 
 
     std::set<std::string> paramList;
@@ -2555,13 +2559,13 @@ void Engine::getGeometryParameterNames(const T::ProducerInfo& info,const T::Geom
 /*! \brief Engine: Add the generation info rows of the ready geometries of the generation (the caller holds the producer info lock). */
 
 void Engine::addGenerationInfoRows(Spine::Table& resultTable,uint& row,const T::ProducerInfo& info,const T::GenerationInfo& gInfo,
-    ContentServer::ServiceInterface& contentServer,const std::string& timeFormat,const Fmi::TimeFormatter* timeFormatter) const
+    ContentServer::ServiceInterface& contentServer,const T::GeometrySummaryMap* summaries,const std::string& timeFormat,const Fmi::TimeFormatter* timeFormatter) const
 {
   try
   {
     T::GeometryInfoList geometryInfoList;
     // If there are no geometry status information available, it is generated.
-    getGenerationGeometries(gInfo,contentServer,geometryInfoList);
+    getGenerationGeometries(gInfo,contentServer,summaries,geometryInfoList);
 
     uint geomLen = geometryInfoList.getLength();
     for (uint gg = 0; gg < geomLen; gg++)
@@ -2570,19 +2574,31 @@ void Engine::addGenerationInfoRows(Spine::Table& resultTable,uint& row,const T::
       if (geom == nullptr ||  geom->mStatus != T::GeometryInfo::Status::Ready)
         continue;
 
+      // The content summary of the geometry, or the content asked from the content server
+      const T::GeometrySummary* summary = nullptr;
       std::set<std::string> contentTimeList;
-      contentServer.getContentTimeListByGenerationAndGeometryId(0,geom->mGenerationId,geom->mGeometryId,contentTimeList);
+      if (summaries != nullptr)
+      {
+        auto it = summaries->find({geom->mGenerationId,geom->mGeometryId});
+        if (it == summaries->end())
+          continue;
+        summary = it->second.get();
+      }
+      else
+        contentServer.getContentTimeListByGenerationAndGeometryId(0,geom->mGenerationId,geom->mGeometryId,contentTimeList);
+
+      const std::set<std::string>& times = (summary != nullptr ? summary->mTimes : contentTimeList);
 
       std::ostringstream output1;
       std::ostringstream output2;
 
-      getGeometryParameterNames(info,*geom,contentServer,output1,output2);
+      getGeometryParameterNames(info,*geom,contentServer,summary,output1,output2);
 
-      uint slen = contentTimeList.size();
+      uint slen = times.size();
       if (slen > 0)
       {
-        auto first = contentTimeList.begin();
-        auto last = contentTimeList.rbegin();
+        auto first = times.begin();
+        auto last = times.rbegin();
 
         // Producer name
         resultTable.set(0, row, info.mName);
@@ -2901,6 +2917,7 @@ ContentTable Engine::getGenerationInfo(std::optional<std::string> producer,std::
     resultTable->setTitle("SmartMet Admin");
 
     ContentServer_sptr contentServer = getContentServer_sptr();
+    const T::GeometrySummaryMap_sptr summaries = getGeometrySummaries(*contentServer);
     time_t currentTime = time(nullptr);
     AutoReadLock lock(&mProducerInfoList_modificationLock);
 
@@ -2926,7 +2943,7 @@ ContentTable Engine::getGenerationInfo(std::optional<std::string> producer,std::
             T::GenerationInfo *gInfo = generationList.getGenerationInfoByIndex(g);
             time_t deletionTime = gInfo->mDeletionTime;
             if (deletionTime == 0 || (currentTime + 120) < deletionTime)
-              addGenerationInfoRows(*resultTable,row,*info,*gInfo,*contentServer,timeFormat,timeFormatter.get());
+              addGenerationInfoRows(*resultTable,row,*info,*gInfo,*contentServer,summaries.get(),timeFormat,timeFormatter.get());
           }
         }
       }
@@ -3074,9 +3091,30 @@ ContentTable Engine::getParameterInfo(std::optional<std::string> producer) const
 
 
 
+/*! \brief Engine: The content summaries of the generation geometries, built by the content cache (or merge) when
+           it updates its search structure. Returns nullptr if the content server has no summaries (the content
+           cache is disabled): the content of each geometry is then asked from the content server. */
+
+T::GeometrySummaryMap_sptr Engine::getGeometrySummaries(ContentServer::ServiceInterface& contentServer) const
+{
+  try
+  {
+    T::GeometrySummaryMap_sptr summaries;
+    if (contentServer.getGeometrySummaries(0,summaries) != ContentServer::Result::OK)
+      summaries.reset();
+    return summaries;
+  }
+  catch (...)
+  {
+    throw Fmi::Exception(BCP, "Operation failed!", nullptr);
+  }
+}
+
+
+
 /*! \brief Engine: Add the metadata of the generations of the producer (the caller holds the producer info lock). */
 
-void Engine::addProducerMetaData(std::list<MetaData>& metaDataList,const T::ProducerInfo& pInfo,ContentServer::ServiceInterface& contentServer,time_t currentTime) const
+void Engine::addProducerMetaData(std::list<MetaData>& metaDataList,const T::ProducerInfo& pInfo,ContentServer::ServiceInterface& contentServer,const T::GeometrySummaryMap* summaries,time_t currentTime) const
 {
   try
   {
@@ -3101,14 +3139,14 @@ void Engine::addProducerMetaData(std::list<MetaData>& metaDataList,const T::Prod
       if (deletionTime == 0 || (currentTime + 120) < deletionTime)
       {
         T::GeometryInfoList geometryInfoList;
-        getGenerationGeometries(*gInfo,contentServer,geometryInfoList);
+        getGenerationGeometries(*gInfo,contentServer,summaries,geometryInfoList);
 
         uint geomLen = geometryInfoList.getLength();
         for (uint gg = 0; gg < geomLen; gg++)
         {
           T::GeometryInfo *geom = geometryInfoList.getGeometryInfoByIndex(gg);
           if (geom != nullptr &&  geom->mStatus == T::GeometryInfo::Status::Ready)
-            addGeometryMetaData(metaDataList,pInfo,*gInfo,*geom,levelIdList,contentServer);
+            addGeometryMetaData(metaDataList,pInfo,*gInfo,*geom,levelIdList,contentServer,summaries);
         }
       }
     }
@@ -3123,7 +3161,7 @@ void Engine::addProducerMetaData(std::list<MetaData>& metaDataList,const T::Prod
 
 /*! \brief Engine: Get the geometries of the generation (from the content if not known). */
 
-void Engine::getGenerationGeometries(const T::GenerationInfo& gInfo,ContentServer::ServiceInterface& contentServer,T::GeometryInfoList& geometryInfoList) const
+void Engine::getGenerationGeometries(const T::GenerationInfo& gInfo,ContentServer::ServiceInterface& contentServer,const T::GeometrySummaryMap* summaries,T::GeometryInfoList& geometryInfoList) const
 {
   try
   {
@@ -3132,8 +3170,16 @@ void Engine::getGenerationGeometries(const T::GenerationInfo& gInfo,ContentServe
     uint geomLen = geometryInfoList.getLength();
     if (geomLen == 0)
     {
+      // The geometries with contents
       std::set<T::GeometryId> geometryIdList;
-      contentServer.getContentGeometryIdListByGenerationId(0,gInfo.mGenerationId,geometryIdList);
+      if (summaries != nullptr)
+      {
+        for (auto it = summaries->lower_bound({gInfo.mGenerationId,std::numeric_limits<T::GeometryId>::min()});
+             it != summaries->end() && it->first.first == gInfo.mGenerationId; ++it)
+          geometryIdList.insert(it->first.second);
+      }
+      else
+        contentServer.getContentGeometryIdListByGenerationId(0,gInfo.mGenerationId,geometryIdList);
       if (!geometryIdList.empty())
       {
         for (int gi : geometryIdList)
@@ -3160,20 +3206,47 @@ void Engine::getGenerationGeometries(const T::GenerationInfo& gInfo,ContentServe
 
 /*! \brief Engine: Add the metadata of each level type of the geometry. */
 
-void Engine::addGeometryMetaData(std::list<MetaData>& metaDataList,const T::ProducerInfo& pInfo,const T::GenerationInfo& gInfo,const T::GeometryInfo& geom,const std::set<T::ParamLevelId>& levelIdList,ContentServer::ServiceInterface& contentServer) const
+void Engine::addGeometryMetaData(std::list<MetaData>& metaDataList,const T::ProducerInfo& pInfo,const T::GenerationInfo& gInfo,const T::GeometryInfo& geom,const std::set<T::ParamLevelId>& levelIdList,ContentServer::ServiceInterface& contentServer,const T::GeometrySummaryMap* summaries) const
 {
   try
   {
+    // The content summary of the geometry, or the content asked from the content server for each level type
+    const T::GeometrySummary* summary = nullptr;
+    if (summaries != nullptr)
+    {
+      auto it = summaries->find({geom.mGenerationId,geom.mGeometryId});
+      if (it == summaries->end())
+        return;
+      summary = it->second.get();
+    }
+
     for (short levelId : levelIdList)
     {
       MetaData metaData;
-      contentServer.getContentTimeListByGenerationGeometryAndLevelId(0,geom.mGenerationId,geom.mGeometryId,levelId,metaData.times);
+      std::set<std::string> paramKeyList;
+      if (summary != nullptr)
+      {
+        auto level = summary->mLevels.find(levelId);
+        if (level != summary->mLevels.end())
+        {
+          metaData.times = level->second.mTimes;
+          paramKeyList = level->second.mParamKeys;
+          metaData.levels = level->second.mLevels;
+        }
+      }
+      else
+      {
+        contentServer.getContentTimeListByGenerationGeometryAndLevelId(0,geom.mGenerationId,geom.mGeometryId,levelId,metaData.times);
+        if (!metaData.times.empty())
+        {
+          contentServer.getContentParamKeyListByGenerationGeometryAndLevelId(0,geom.mGenerationId,geom.mGeometryId,levelId,T::ParamKeyTypeValue::FMI_NAME,paramKeyList);
+          contentServer.getContentLevelListByGenerationGeometryAndLevelId(0,geom.mGenerationId,geom.mGeometryId,levelId,metaData.levels);
+        }
+      }
+
       uint slen = metaData.times.size();
       if (slen > 0)
       {
-        std::set<std::string> paramKeyList;
-        contentServer.getContentParamKeyListByGenerationGeometryAndLevelId(0,geom.mGenerationId,geom.mGeometryId,levelId,T::ParamKeyTypeValue::FMI_NAME,paramKeyList);
-        contentServer.getContentLevelListByGenerationGeometryAndLevelId(0,geom.mGenerationId,geom.mGeometryId,levelId,metaData.levels);
 
         metaData.producerId = pInfo.mProducerId;
         metaData.producerName = pInfo.mName;
@@ -3225,6 +3298,7 @@ std::list<MetaData> Engine::getEngineMetadata(const char *producerName) const
     T::GeometryInfoList tmpGeometryInfoList;
 
     ContentServer_sptr contentServer = getContentServer_sptr();
+    const T::GeometrySummaryMap_sptr summaries = getGeometrySummaries(*contentServer);
     time_t currentTime = time(nullptr);
     AutoReadLock lock(&mProducerInfoList_modificationLock);
 
@@ -3234,7 +3308,7 @@ std::list<MetaData> Engine::getEngineMetadata(const char *producerName) const
       T::ProducerInfo* pInfo = mProducerInfoList.getProducerInfoByIndex(t);
 
       if (!producerName || producerName[0] == '\0' || strcasecmp(producerName, pInfo->mName.c_str()) == 0)
-        addProducerMetaData(metaDataList,*pInfo,*contentServer,currentTime);
+        addProducerMetaData(metaDataList,*pInfo,*contentServer,summaries.get(),currentTime);
     }
 
 
