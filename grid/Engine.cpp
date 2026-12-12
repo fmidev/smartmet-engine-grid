@@ -570,6 +570,7 @@ void Engine::init()
 
     initMemoryMapper();
     clearMappings();
+    initLogFiles();
 
     ContentServer::ServiceInterface* cServer = initContentSources();
     cServer = initContentCache(cServer);
@@ -926,7 +927,35 @@ QueryServer::ServiceInterface* Engine::initQueryServerImpl(ContentServer::Servic
 
 
 
-/*! \brief Engine: Initialise the six per-server processing/debug logs (no-op for empty file paths). */
+/*! \brief Engine: Initialize the log files. This is done before the servers start their
+           threads, which use the logs as soon as they are attached to them. */
+
+void Engine::initLogFiles()
+{
+  try
+  {
+    if (!mContentServerProcessingLogFile.empty())
+      mContentServerProcessingLog.init(mContentServerProcessingLogEnabled, mContentServerProcessingLogFile.c_str(), mContentServerProcessingLogMaxSize, mContentServerProcessingLogTruncateSize);
+    if (!mContentServerDebugLogFile.empty())
+      mContentServerDebugLog.init(mContentServerDebugLogEnabled, mContentServerDebugLogFile.c_str(), mContentServerDebugLogMaxSize, mContentServerDebugLogTruncateSize);
+    if (!mDataServerProcessingLogFile.empty())
+      mDataServerProcessingLog.init(mDataServerProcessingLogEnabled, mDataServerProcessingLogFile.c_str(), mDataServerProcessingLogMaxSize, mDataServerProcessingLogTruncateSize);
+    if (!mDataServerDebugLogFile.empty())
+      mDataServerDebugLog.init(mDataServerDebugLogEnabled, mDataServerDebugLogFile.c_str(), mDataServerDebugLogMaxSize, mDataServerDebugLogTruncateSize);
+    if (!mQueryServerProcessingLogFile.empty())
+      mQueryServerProcessingLog.init(mQueryServerProcessingLogEnabled, mQueryServerProcessingLogFile.c_str(), mQueryServerProcessingLogMaxSize, mQueryServerProcessingLogTruncateSize);
+    if (!mQueryServerDebugLogFile.empty())
+      mQueryServerDebugLog.init(mQueryServerDebugLogEnabled, mQueryServerDebugLogFile.c_str(), mQueryServerDebugLogMaxSize, mQueryServerDebugLogTruncateSize);
+  }
+  catch (...)
+  {
+    throw Fmi::Exception(BCP,"Operation failed!",nullptr);
+  }
+}
+
+
+
+/*! \brief Engine: Attach the six per-server processing/debug logs to the servers (no-op for empty file paths). */
 
 void Engine::initLogs(ContentServer::ServiceInterface* cServer, DataServer::ServiceInterface* dServer, QueryServer::ServiceInterface* qServer)
 {
@@ -934,37 +963,31 @@ void Engine::initLogs(ContentServer::ServiceInterface* cServer, DataServer::Serv
   {
     if (!mContentServerProcessingLogFile.empty())
     {
-      mContentServerProcessingLog.init(mContentServerProcessingLogEnabled, mContentServerProcessingLogFile.c_str(), mContentServerProcessingLogMaxSize, mContentServerProcessingLogTruncateSize);
       cServer->setProcessingLog(&mContentServerProcessingLog);
     }
 
     if (!mContentServerDebugLogFile.empty())
     {
-      mContentServerDebugLog.init(mContentServerDebugLogEnabled, mContentServerDebugLogFile.c_str(), mContentServerDebugLogMaxSize, mContentServerDebugLogTruncateSize);
       cServer->setDebugLog(&mContentServerDebugLog);
     }
 
     if (!mDataServerProcessingLogFile.empty())
     {
-      mDataServerProcessingLog.init(mDataServerProcessingLogEnabled, mDataServerProcessingLogFile.c_str(), mDataServerProcessingLogMaxSize, mDataServerProcessingLogTruncateSize);
       dServer->setProcessingLog(&mDataServerProcessingLog);
     }
 
     if (!mDataServerDebugLogFile.empty())
     {
-      mDataServerDebugLog.init(mDataServerDebugLogEnabled, mDataServerDebugLogFile.c_str(), mDataServerDebugLogMaxSize, mDataServerDebugLogTruncateSize);
       dServer->setDebugLog(&mDataServerDebugLog);
     }
 
     if (!mQueryServerProcessingLogFile.empty())
     {
-      mQueryServerProcessingLog.init(mQueryServerProcessingLogEnabled, mQueryServerProcessingLogFile.c_str(), mQueryServerProcessingLogMaxSize, mQueryServerProcessingLogTruncateSize);
       qServer->setProcessingLog(&mQueryServerProcessingLog);
     }
 
     if (!mQueryServerDebugLogFile.empty())
     {
-      mQueryServerDebugLog.init(mQueryServerDebugLogEnabled, mQueryServerDebugLogFile.c_str(), mQueryServerDebugLogMaxSize, mQueryServerDebugLogTruncateSize);
       qServer->setDebugLog(&mQueryServerDebugLog);
     }
   }

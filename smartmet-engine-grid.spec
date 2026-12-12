@@ -3,7 +3,7 @@
 %define SPECNAME smartmet-engine-%{DIRNAME}
 Summary: SmartMet grid engine
 Name: %{SPECNAME}
-Version: 26.12.9
+Version: 26.12.12
 Release: 1%{?dist}.fmi
 License: MIT
 Group: SmartMet/Engines
@@ -23,8 +23,8 @@ BuildRoot: %{_tmppath}/%{name}-%{version}-%{release}-root-%(%{__id_u} -n)
 BuildRequires: rpm-build
 BuildRequires: gcc-c++
 BuildRequires: smartmet-library-spine-devel >= 26.12.3
-BuildRequires: smartmet-library-grid-content-devel >= 26.12.9-1
-BuildRequires: smartmet-library-grid-files-devel >= 26.12.4
+BuildRequires: smartmet-library-grid-content-devel >= 26.12.12
+BuildRequires: smartmet-library-grid-files-devel >= 26.12.12
 BuildRequires: smartmet-library-macgyver-devel >= 26.12.3
 BuildRequires: make
 BuildRequires: omniORB-devel >= 4.3.0
@@ -34,8 +34,8 @@ BuildRequires: bzip2-devel
 BuildRequires: zlib-devel
 BuildRequires: postgresql15-devel
 Requires: %{smartmet_boost}-thread
-Requires: smartmet-library-grid-content >= 26.12.9-1
-Requires: smartmet-library-grid-files >= 26.12.4
+Requires: smartmet-library-grid-content >= 26.12.12
+Requires: smartmet-library-grid-files >= 26.12.12
 Requires: smartmet-library-spine >= 26.12.3
 Requires: smartmet-library-macgyver >= 26.12.3
 Requires: omniORB-devel
@@ -44,8 +44,8 @@ Requires: omniORB-devel
 #TestRequires: make
 #TestRequires: gdal312-devel
 #TestRequires: omniORB-devel
-#TestRequires: smartmet-library-grid-content-devel >= 26.12.9-1
-#TestRequires: smartmet-library-grid-files-devel >= 26.12.4
+#TestRequires: smartmet-library-grid-content-devel >= 26.12.12
+#TestRequires: smartmet-library-grid-files-devel >= 26.12.12
 #TestRequires: smartmet-library-newbase-devel >= 26.12.3
 #TestRequires: smartmet-library-spine-devel >= 26.12.3
 #TestRequires: smartmet-library-grid-files-test >= 26.11.25
@@ -82,7 +82,7 @@ SmartMet grid engine
 Summary: SmartMet %{SPECNAME} development headers
 Group: SmartMet/Development
 Provides: %{SPECNAME}-devel
-Requires: smartmet-library-grid-content-devel >= 26.12.4-3
+Requires: smartmet-library-grid-content-devel >= 26.12.12
 Requires: %{SPECNAME} = %{version}-%{release}
 Requires: smartmet-library-spine-devel >= 26.12.3
 Requires: smartmet-library-macgyver-devel >= 26.12.3
@@ -118,6 +118,10 @@ rm -rf $RPM_BUILD_ROOT
 %{_includedir}/smartmet/engines/%{DIRNAME}
 
 %changelog
+* Sat Dec 12 2026 Mika Heiskanen <mika.heiskanen@fmi.fi> - 26.12.12-1.fmi
+- Open the log files before starting the server threads
+- Requires grid-files and grid-content 26.12.12
+
 * Wed Dec  9 2026 Andris Pavēnis <andris.pavenis@fmi.fi> 26.12.9-1.fmi
 - Use geometry cache from content server
 

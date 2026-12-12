@@ -325,9 +325,10 @@ class Engine : public SmartMet::Spine::SmartMetEngine
     ContentServer::ServiceInterface*  initContentCache(ContentServer::ServiceInterface* cs);  //!< Wrap a single source in a CacheImplementation, or build a MergeImplementation from many; returns the active cServer.
     DataServer::ServiceInterface*     initDataServerImpl(ContentServer::ServiceInterface* cs); //!< Build the local DataServer impl (or a CORBA client) and initialise the grid value cache.
     QueryServer::ServiceInterface*    initQueryServerImpl(ContentServer::ServiceInterface* cs, DataServer::ServiceInterface* ds); //!< Build the local QueryServer impl (or a CORBA client).
+    void                initLogFiles();                                                       //!< Initialise the six per-server processing/debug logs before the servers start their threads.
     void                initLogs(ContentServer::ServiceInterface* cs,
                                  DataServer::ServiceInterface* ds,
-                                 QueryServer::ServiceInterface* qs);                          //!< Initialise the six per-server processing/debug logs (no-op for empty file paths).
+                                 QueryServer::ServiceInterface* qs);                          //!< Attach the six per-server processing/debug logs to the servers (no-op for empty file paths).
 
     void                shutdown() override;
     void                startUpdateProcessing();
