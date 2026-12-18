@@ -73,7 +73,8 @@ make configtest    # validates the configuration files with cfgvalidate
   `smartmet-library-grid-content-devel` installed, not just a sibling checkout.
 * **`make test`** runs the Boost.Test programs in `test/`. `EngineTest` needs no Redis: it
   registers a smartmet-test-data GRIB file in the CSV files of a "file" content source and
-  checks the engine services against values read by grid-files. The engine is further tested
+  checks the engine services against values read by grid-files. `DataEventTest` checks the
+  data events against an in-memory content server. The engine is further tested
   through the plugin test suites that run with grid support (timeseries, wms, edr, download,
   wfs, cross_section).
 * **The test fixtures come from `smartmet-library-grid-files-test`**, built from the
@@ -91,6 +92,7 @@ make configtest    # validates the configuration files with cfgvalidate
 | `grid/ParameterDetails.{h,cpp}` | The result of `getParameterDetails()`: the original and resolved producer and parameter, geometry, level, forecast type and number, and the matching mappings. |
 | `grid/MappingDetails.{h,cpp}` | One `QueryServer::ParameterMapping` together with the times it is available (`mTimes`, analysis time → forecast times). |
 | `grid/MetaData.h` | The result type of `getEngineMetadata()`: producer, generation, geometry, bounding box, levels, parameters and times per data set. |
+| `grid/DataEvent.{h,cpp}` | `DataEvent` and `DataEventTracker`, which turns the event list of the content server into events on added, updated and removed generations for data listeners ([§6.1](#61-data-events)). |
 
 `cfg/` is a complete example configuration (the one described in
 `doc/grid-engine.md`). It is not what production runs; production configuration lives
@@ -188,8 +190,43 @@ and call its methods directly. The main groups:
 | Content info | `getProducerList()`, `getProducerInfoByName/ById()`, `getGenerationInfoById()`, `getProducerParameterLevelList()`, `getProducerParameterLevelIdList()`, `getProducerLevelIdList()`, `getFmiParameterLevelId()`, `getAnalysisTimes()`, `getExtAnalysisTimes()` | Served from the engine's own copies of the lists, refreshed every 60 s (producers and generations) or 300 s (levels). |
 | Metadata tables | `getProducerInfo()`, `getGenerationInfo()`, `getExtGenerationInfo()`, `getParameterInfo()`, `getEngineMetadata(producer)` | Spine tables for admin requests and plugin metadata endpoints. `getEngineMetadata()` and `getGenerationInfo()` (`gridgenerations`) take the times, parameters and levels of the generation geometries from the content summaries the content cache or merge builds when it updates its search structure (`getGeometrySummaries()` of grid-content), so they describe the contents the queries see. With the content cache disabled they ask the content of each geometry and level type from the content server. |
 | Change detection | `getProducerHash(id | name)` | The Content Server's hash of a producer's content, cached for 120 s. WMS uses it in its ETags, so a producer's new data can take up to two minutes to change the ETag. |
+| Data events | `addDataListener(listener[, replay])`, `removeDataListener(token)` | Notifications on added, updated and removed generations ([§6.1](#61-data-events)). |
 | Special | `getVerticalGrid(...)` (cross_section), `setDem()` / `setLandCover()` (injected by the gis engine; forwarded to the Data and Query Servers) | |
 | State | `isEnabled()`, `getCacheStats()`, `getStateAttributes()`, `getConfigurationFileName()`, `getProducerFileName()`, `getContentSources()` | |
+
+### 6.1 Data events
+
+A plugin may register a listener to be told when generations are added, updated or
+removed, for example to precalculate products as soon as new data arrives:
+
+```cpp
+auto token = gridEngine->addDataListener(
+    [this](const Engine::Grid::DataEvent& event) { itsQueue.push(event); });
+...
+gridEngine->removeDataListener(token);
+```
+
+A `DataEvent` holds the type (`Added`, `Updated` or `Removed`), the producer name and id,
+the generation id, the analysis time and the generation status.
+
+* The update thread ([§8](#8-background-update-thread)) reads the new events of the
+  content server cache once a second and reports each generation they concern once per
+  round. Generation and geometry events give the generation directly; file and content
+  events are resolved to their generations through the file records, which is done only
+  while listeners are registered.
+* Content arrives file by file, hence a generation is usually reported as `Added` once and
+  then as `Updated` while the rest of its files are registered. A listener wishing to
+  process complete generations should wait until the updates stop.
+* A gap in the event ids, a reload of the content server, or an event deleting a list of
+  producers or generations makes the tracker compare the generation list of the content
+  server with the one it knows, and report the differences.
+* Deleted files or content of a generation which itself remains are not reported.
+* Listeners are called from the update thread without locks held. They must only queue
+  the event and return. An exception thrown by a listener is printed and otherwise ignored.
+* With `replay` (the default) the listener is first sent an `Added` event for every known
+  generation. The same generation may then be reported twice. Listeners registered before
+  the first round get the generations in the first round.
+* The listeners are removed when the engine shuts down. A disabled engine never calls them.
 
 ## 7. Parameter and producer mappings
 
@@ -251,6 +288,8 @@ second until shutdown:
   60 s, levels every 300 s. It also copies the Query Server's producer list into
   `mProducerSearchList`.
 * **`checkConfiguration()`**: every 30 s ([§9](#9-runtime-configuration-changes)).
+* **Data events**: the new events of the content server are turned into data events for
+  the listeners ([§6.1](#61-data-events)).
 
 Each step catches and prints its own exceptions, so one failing step does not stop the
 others. The grid-content services run their own threads besides this one: cache event

@@ -701,6 +701,43 @@ BOOST_AUTO_TEST_CASE(engine_metadata_from_the_content_summaries)
       });
 }
 
+// The update thread of the engine reports the generations of the content to data listeners
+BOOST_AUTO_TEST_CASE(data_listener_replays_the_generations)
+{
+  requireFixture(CONFIG);
+  requireFixture(PAL);
+  withFmiErrors(
+      []
+      {
+        auto &w = theWorld();
+        using SmartMet::Engine::Grid::DataEvent;
+
+        // The update thread polls once a second, the first poll establishes the generations
+        std::vector<DataEvent> events;
+        for (int i = 0; i < 100 && events.empty(); i++)
+        {
+          std::vector<DataEvent> replayed;
+          auto token = w.engine->addDataListener([&replayed](const DataEvent &e) { replayed.push_back(e); });
+          w.engine->removeDataListener(token);
+          events = replayed;
+          if (events.empty())
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        }
+
+        BOOST_TEST_REQUIRE(!events.empty());
+        bool found = false;
+        for (const auto &e : events)
+        {
+          BOOST_TEST((e.type == DataEvent::Type::Added));
+          std::string name = e.producer;
+          std::transform(name.begin(), name.end(), name.begin(), ::tolower);
+          if (name == PRODUCER && e.generationId != 0 && !e.analysisTime.empty())
+            found = true;
+        }
+        BOOST_TEST(found);
+      });
+}
+
 // The minimal configuration documented in the README for disabling the engine
 BOOST_AUTO_TEST_CASE(disabled_engine_minimal_config)
 {

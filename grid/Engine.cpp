@@ -1290,6 +1290,9 @@ void Engine::shutdown()
   FUNCTION_TRACE
   try
   {
+    // No more data events, the listening plugins are shutting down too
+    mDataEventTracker.clear();
+
     if (!mEnabled)
       return;
 
@@ -4748,6 +4751,16 @@ void Engine::updateProcessing()
         Fmi::Exception exception(BCP, "Configuration check failed!", nullptr);
         exception.printError();
       }
+
+      try
+      {
+        mDataEventTracker.poll(*contentServer);
+      }
+      catch (...)
+      {
+        Fmi::Exception exception(BCP, "Data event processing failed!", nullptr);
+        exception.printError();
+      }
       if (!mShutdownRequested)
 	      boost::this_thread::sleep(boost::posix_time::seconds(1));
     }
@@ -4811,6 +4824,31 @@ void Engine::updateProducerAndGenerationList() const
     throw exception;
   }
 }
+
+/*! \brief Engine: Register a listener for added, updated and removed generations. */
+
+std::size_t Engine::addDataListener(DataListener listener,bool replay)
+{
+  try
+  {
+    return mDataEventTracker.addListener(std::move(listener),replay);
+  }
+  catch (...)
+  {
+    throw Fmi::Exception(BCP, "Operation failed!", nullptr);
+  }
+}
+
+
+
+/*! \brief Engine: Remove a data listener. Unknown tokens are ignored. */
+
+void Engine::removeDataListener(std::size_t token)
+{
+  mDataEventTracker.removeListener(token);
+}
+
+
 
 /*! \brief Engine: Get vertical grid. */
 

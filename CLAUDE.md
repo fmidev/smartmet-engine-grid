@@ -18,7 +18,7 @@ make configtest     # Validate test config with cfgvalidate
 make doc            # Generate Doxygen HTML documentation in doc/html/
 ```
 
-`make test` runs the Boost.Test programs in `test/`. `EngineTest` needs no Redis: it registers a smartmet-test-data GRIB file in CSV files of a "file" content source, writes an engine configuration based on the smartmet-library-grid-files-test configuration and checks the engine services against values read by grid-files. The test fixtures (test configs, Redis dump, `smartmet-grid-test-config-creator`) that this and the plugin grid tests use come from the `smartmet-library-grid-files-test` package, built from `testdata/` in grid-files. The Redis dump predates the `library/test/` parameter definitions: its pal/ec content has FMI ids (e.g. 153 T-K) that the current configuration no longer derives from the same GRIB messages (1000000004 Temperature).
+`make test` runs the Boost.Test programs in `test/`. `DataEventTest` checks the data events against an in-memory content server. `EngineTest` needs no Redis: it registers a smartmet-test-data GRIB file in CSV files of a "file" content source, writes an engine configuration based on the smartmet-library-grid-files-test configuration and checks the engine services against values read by grid-files. The test fixtures (test configs, Redis dump, `smartmet-grid-test-config-creator`) that this and the plugin grid tests use come from the `smartmet-library-grid-files-test` package, built from `testdata/` in grid-files. The Redis dump predates the `library/test/` parameter definitions: its pal/ec content has FMI ids (e.g. 153 T-K) that the current configuration no longer derives from the same GRIB messages (1000000004 Temperature).
 
 Full developer documentation: `docs/developer-guide.md`.
 
@@ -43,6 +43,7 @@ All source is in `grid/`:
 | `Engine.h/cpp` (~4700 LOC) | Main engine class — initialization, configuration parsing, server wiring, parameter mapping management, query execution, cache management |
 | `Browser.h/cpp` (~4100 LOC) | Web-based admin browser (used by grid-admin plugin) for inspecting content/data/query server state |
 | `MetaData.h` | Structs for producer/generation/geometry/parameter metadata exposed to plugins |
+| `DataEvent.h/cpp` | Data listener API: turns content server events into added/updated/removed generation events for plugins |
 | `ParameterDetails.h/cpp` | Parameter detail resolution (producer, geometry, level, forecast type) |
 | `MappingDetails.h/cpp` | Wraps `QueryServer::ParameterMapping` with time information |
 

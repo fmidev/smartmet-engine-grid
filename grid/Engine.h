@@ -22,6 +22,7 @@
 #include <spine/TableFormatter.h>
 #include <spine/Table.h>
 #include <spine/Value.h>
+#include "DataEvent.h"
 #include "ParameterDetails.h"
 #include "Browser.h"
 #include "MetaData.h"
@@ -153,6 +154,14 @@ class Engine : public SmartMet::Spine::SmartMetEngine
 
     UInt64              getProducerHash(T::ProducerId producerId) const;
     UInt64              getProducerHash(const std::string& producerName) const;
+
+    // Register a listener for generations added, updated or removed. Returns a token for
+    // removeDataListener(). If replay is true, the listener is first sent an Added event for
+    // every known generation. Listeners are called from the engine's update thread and must
+    // only queue the event and return. They are removed when the engine shuts down. A
+    // disabled engine never calls them. See DataEvent.h.
+    std::size_t         addDataListener(DataListener listener,bool replay = true);
+    void                removeDataListener(std::size_t token);
 
     ContentTable        getProducerInfo(std::optional<std::string> producer,const std::string& timeFormat) const;
     ContentTable        getGenerationInfo(std::optional<std::string> producer,std::string timeFormat) const;
@@ -503,6 +512,7 @@ class Engine : public SmartMet::Spine::SmartMetEngine
     mutable time_t                            mProducerInfoList_updateTime;              //!< Wall time when mProducerInfoList was last refreshed.
     mutable ModificationLock                  mProducerInfoList_modificationLock;        //!< Lock protecting concurrent access to mProducerInfoList.
     mutable ProducerHash_map                  mProducerHashMap;                          //!< Per-producer content hashes for detecting new file arrivals.
+    DataEventTracker                          mDataEventTracker;                         //!< Turns content server events into data events for the listeners.
     mutable ModificationLock                  mProducerHashMap_modificationLock;         //!< Lock protecting concurrent access to mProducerHashMap.
     mutable T::GenerationInfoList             mGenerationInfoList;                       //!< Cached list of known generations.
     mutable T::GeometryInfoList               mGeometryInfoList;                         //!< Cached list of known geometries.
