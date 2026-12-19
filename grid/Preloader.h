@@ -13,7 +13,8 @@ class Engine;
 // Opt-in, one ordered stream of ready generations for one producer.
 // byteLimit bounds the selected native float payload per pass, including hits.
 // Both callbacks run on the worker. They must be thread-safe and outlive the
-// subscription. Destroy it outside callbacks, before shutting down Engine.
+// subscription. Destroy it outside callbacks, before shutting down Engine
+// or its Reactor. Never wait for completion inside an HTTP handler.
 class Preloader
 {
  public:
@@ -36,7 +37,7 @@ class Preloader
   struct Queue;
   Engine& engine;
   std::shared_ptr<Queue> queue;
-  std::jthread worker;
+  std::thread worker;
   std::size_t token;
 };
 }  // namespace SmartMet::Engine::Grid

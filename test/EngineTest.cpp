@@ -34,6 +34,9 @@
 #include <grid-files/grid/GridValueList.h>
 #include <grid-files/grid/Typedefs.h>
 #include <spine/HTTP.h>
+#include <spine/Reactor.h>
+#include <atomic>
+#include <mutex>
 #include <filesystem>
 #include <fstream>
 #include <memory>
@@ -789,5 +792,51 @@ BOOST_AUTO_TEST_CASE(preloader_replays_ready_data_and_respects_budget)
     BOOST_CHECK_THROW(Preloader(*w.engine, PRODUCER, 0, [](const auto&, const auto&) {
                         return true;
                       }), std::invalid_argument);
+  });
+}
+
+BOOST_AUTO_TEST_CASE(preloader_waits_for_the_last_foreground_request)
+{
+  requireFixture(CONFIG);
+  requireFixture(PAL);
+  withFmiErrors([] {
+    using SmartMet::Engine::Grid::Preloader;
+    using namespace std::chrono_literals;
+    auto& w = theWorld();
+    static Spine::Options options;
+    options.quiet = true;
+    options.locale = "C.UTF-8";
+    static Spine::Reactor reactor(options);
+    auto request = Spine::HTTP::parseOneRequest("GET /wms HTTP/1.1\r\n\r\n");
+    BOOST_REQUIRE(request.status == Spine::HTTP::ParsingStatus::COMPLETE);
+    const auto first = reactor.insertActiveRequest(*request.request);
+    const auto last = reactor.insertActiveRequest(*request.request);
+    std::promise<void> done;
+    std::once_flag firstPass;
+    auto finished = done.get_future();
+    std::atomic_uint seen{0};
+    auto select = [&](const auto&, const auto&) { ++seen; return false; };
+    {
+      Preloader sub(*w.engine, PRODUCER, 1, select,
+                    [&](const auto&, const auto&) {
+                      std::call_once(firstPass, [&] { done.set_value(); });
+                    });
+      reactor.removeActiveRequest(first, Spine::HTTP::Status::ok);
+      BOOST_CHECK(finished.wait_for(150ms) == std::future_status::timeout);
+      BOOST_CHECK_EQUAL(seen.load(), 0U);
+      reactor.removeActiveRequest(last, Spine::HTTP::Status::ok);
+      BOOST_REQUIRE(finished.wait_for(10s) == std::future_status::ready);
+    }
+    BOOST_CHECK_GT(seen.load(), 0U);
+
+    // Destroying a paused subscription must not depend on request completion.
+    const auto held = reactor.insertActiveRequest(*request.request);
+    seen = 0;
+    {
+      Preloader paused(*w.engine, PRODUCER, 1, select);
+      std::this_thread::sleep_for(75ms);
+    }
+    reactor.removeActiveRequest(held, Spine::HTTP::Status::ok);
+    BOOST_CHECK_EQUAL(seen.load(), 0U);
   });
 }
