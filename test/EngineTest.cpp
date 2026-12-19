@@ -7,6 +7,8 @@
 // against values read from the GRIB files directly.
 
 #define BOOST_TEST_MODULE EngineTest
+#include <grid/Preloader.h>
+#include <future>
 #include <boost/test/included/unit_test.hpp>
 #include <grid-content/contentServer/cache/CacheImplementation.h>
 #include <grid-content/contentServer/definition/ContentInfo.h>
@@ -758,4 +760,34 @@ BOOST_AUTO_TEST_CASE(disabled_engine_minimal_config)
         }
         std::filesystem::remove_all(dir);
       });
+}
+
+
+BOOST_AUTO_TEST_CASE(preloader_replays_ready_data_and_respects_budget)
+{
+  requireFixture(CONFIG);
+  requireFixture(PAL);
+  withFmiErrors([] {
+    using SmartMet::Engine::Grid::Preloader;
+    auto& w = theWorld();
+    std::promise<Preloader::Result> promise;
+    auto finished = promise.get_future();
+    std::atomic_uint seen{0};
+    {
+      // One byte cannot fit even a single float.
+      Preloader sub(*w.engine, PRODUCER, 1,
+                    [&](const auto&, const auto&) { ++seen; return true; },
+                    [&](const auto&, const auto& result) { promise.set_value(result); });
+      BOOST_REQUIRE(finished.wait_for(std::chrono::seconds(10)) == std::future_status::ready);
+    }
+    const auto result = finished.get();
+    BOOST_TEST(seen.load() > 0U);
+    BOOST_TEST(!result.failed);
+    BOOST_TEST(!result.superseded);
+    BOOST_TEST(result.selected == 0U);
+    BOOST_TEST(result.bytes == 0U);
+    BOOST_CHECK_THROW(Preloader(*w.engine, PRODUCER, 0, [](const auto&, const auto&) {
+                        return true;
+                      }), std::invalid_argument);
+  });
 }

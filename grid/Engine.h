@@ -362,6 +362,7 @@ class Engine : public SmartMet::Spine::SmartMetEngine
     void                updateProducerAndGenerationList() const;
 
   private:
+    friend class Preloader;  // Read the configured cache limits at subscription time.
 
     ContentTable        requestGridGenerationInfo(const Spine::HTTP::Request &theRequest) const;
     ContentTable        requestGridQdGenerationInfo(const Spine::HTTP::Request &theRequest) const;
