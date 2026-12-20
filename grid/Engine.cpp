@@ -1,3 +1,4 @@
+#include "ProjectedGrid.h"
 #include "Engine.h"
 
 #include <grid-content/contentServer/corba/client/ClientImplementation.h>
@@ -3366,6 +3367,7 @@ void Engine::getCacheStats(Fmi::Cache::CacheStatistics& statistics) const
       cs->getCacheStats(statistics);
 
 
+    statistics.emplace("Grid::projected_coordinates", projectedCoordinateStats());
     GRID::valueCache.getCacheStats(statistics);
 
     auto ds = getDataServer_sptr();
