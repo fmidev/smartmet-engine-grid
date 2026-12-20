@@ -9,6 +9,7 @@ forecastPreload : {
   producer = "ecmwf_maailma_pinta.grib";
   fields = ["5100:153", "5100:161"];
   maxMiB = 32;
+  resumeDelay = 100;   # optional, milliseconds
 };
 ```
 
@@ -56,6 +57,19 @@ The worker waits before each metadata page and selected field while Spine
 reports active HTTP requests. This covers the complete handler lifetime,
 including contouring and rendering. With no Reactor, standalone processing
 continues normally. Direct library calls outside HandlerView are not counted.
+
+By default preloading resumes as soon as the server is idle. resumeDelay
+requires that many milliseconds of quiet after observed requests before more
+work starts. A custom subscription passes the same as a nonnegative duration
+after the completion callback, for example
+`Preloader sub(engine, producer, limit, select, {}, 100ms);`
+with `std::chrono_literals`. A pass starts
+immediately on an idle server. Within a pass, the worker restarts the delay
+when it observes an active request or a change in the completed request
+counter. This catches short requests between polls. The interval starts
+at detection, which can be after an in-flight decode. Health checks also
+count and can postpone work indefinitely. Destroy the subscription before
+the Reactor.
 
 Only the background thread polls, every 25 ms while busy. Shutdown and
 replacement of a generation can interrupt the wait. The worker checks the

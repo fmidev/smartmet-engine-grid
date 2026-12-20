@@ -1,6 +1,7 @@
 #pragma once
 
 #include "DataEvent.h"
+#include <chrono>
 #include <cstddef>
 #include <functional>
 #include <memory>
@@ -29,6 +30,9 @@ class Preloader
 
   Preloader(Engine& engine, std::string producer, std::size_t byteLimit, Select select,
             Done done = {});
+  // Require a quiet interval after observed traffic before starting more work.
+  Preloader(Engine& engine, std::string producer, std::size_t byteLimit, Select select,
+            Done done, std::chrono::milliseconds resumeDelay);
   ~Preloader();
   Preloader(const Preloader&) = delete;
   Preloader& operator=(const Preloader&) = delete;

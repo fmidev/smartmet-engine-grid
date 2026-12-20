@@ -805,10 +805,12 @@ BOOST_AUTO_TEST_CASE(preloader_replays_ready_data_and_respects_budget)
     auto finished = promise.get_future();
     std::atomic_uint seen{0};
     {
-      // One byte cannot fit even a single float.
+      // One byte cannot fit even a single float. Without a Reactor,
+      // an idle interval longer than the timeout must not delay replay.
       Preloader sub(*w.engine, PRODUCER, 1,
                     [&](const auto&, const auto&) { ++seen; return true; },
-                    [&](const auto&, const auto& result) { promise.set_value(result); });
+                    [&](const auto&, const auto& result) { promise.set_value(result); },
+                    std::chrono::seconds(30));
       BOOST_REQUIRE(finished.wait_for(std::chrono::seconds(10)) == std::future_status::ready);
     }
     const auto result = finished.get();
@@ -856,6 +858,28 @@ BOOST_AUTO_TEST_CASE(preloader_waits_for_the_last_foreground_request)
       BOOST_REQUIRE(finished.wait_for(10s) == std::future_status::ready);
     }
     BOOST_CHECK_GT(seen.load(), 0U);
+
+    BOOST_CHECK_THROW(Preloader(*w.engine, PRODUCER, 1, select, {}, -1ms),
+                      std::invalid_argument);
+
+    // A request entirely between polls must also restart the quiet interval.
+    const auto busy = reactor.insertActiveRequest(*request.request);
+    std::promise<void> resumed;
+    auto ready = resumed.get_future();
+    std::once_flag once;
+    {
+      Preloader delayed(*w.engine, PRODUCER, 1, select,
+                        [&](const auto&, const auto&) {
+                          std::call_once(once, [&] { resumed.set_value(); });
+                        }, 200ms);
+      BOOST_CHECK(ready.wait_for(100ms) == std::future_status::timeout);
+      reactor.removeActiveRequest(busy, Spine::HTTP::Status::ok);
+      BOOST_CHECK(ready.wait_for(100ms) == std::future_status::timeout);
+      const auto brief = reactor.insertActiveRequest(*request.request);
+      reactor.removeActiveRequest(brief, Spine::HTTP::Status::ok);
+      BOOST_CHECK(ready.wait_for(175ms) == std::future_status::timeout);
+      BOOST_REQUIRE(ready.wait_for(10s) == std::future_status::ready);
+    }
 
     // Destroying a paused subscription must not depend on request completion.
     const auto held = reactor.insertActiveRequest(*request.request);

@@ -22,6 +22,12 @@ struct Preloader::Queue
   T::GenerationId current = 0;
   std::size_t revision = 0;
 
+  // Only the worker touches these. A new pass on an idle server starts immediately.
+  using Clock = std::chrono::steady_clock;
+  std::chrono::milliseconds delay{0};
+  std::optional<std::size_t> completed;
+  std::optional<Clock::time_point> activity;
+
   // HandlerView accounts for the complete request, including rendering
   // after the Grid query returns. Never block a request on the worker.
   bool waitForIdle(std::size_t pass)
@@ -30,14 +36,25 @@ struct Preloader::Queue
     {
       auto* reactor = Spine::Reactor::instance.load();
       const bool busy = reactor && reactor->activeRequestCount() != 0;
+      const auto now = Clock::now();
+      if (reactor && delay.count() > 0)
+      {
+        const auto count = reactor->completedRequestCount();
+        if (busy || (completed && *completed != count))
+          activity = now;
+        completed = count;
+      }
       std::unique_lock lock(mutex);
       if (stopping || revision != pass)
         return false;
-      if (!busy)
+      const auto elapsed =
+          activity ? std::chrono::duration_cast<std::chrono::milliseconds>(now - *activity) : delay;
+      if (!busy && (!reactor || elapsed >= delay))
         return true;
       // Request completion does not signal this queue. Only the worker
       // polls, and shutdown and replacement interrupt the wait.
-      wake.wait_for(lock, std::chrono::milliseconds(25),
+      const auto poll = std::chrono::milliseconds(25);
+      wake.wait_for(lock, busy ? poll : std::min(poll, delay - elapsed),
                     [&] { return stopping || revision != pass; });
     }
   }
@@ -45,8 +62,18 @@ struct Preloader::Queue
 
 Preloader::Preloader(Engine& grid, std::string producer, std::size_t limit, Select select,
                      Done done)
+    : Preloader(grid, std::move(producer), limit, std::move(select), std::move(done),
+                std::chrono::milliseconds::zero())
+{
+}
+
+Preloader::Preloader(Engine& grid, std::string producer, std::size_t limit, Select select,
+                     Done done, std::chrono::milliseconds resumeDelay)
     : engine(grid), queue(std::make_shared<Queue>())
 {
+  if (resumeDelay.count() < 0)
+    throw std::invalid_argument("Preload resume delay cannot be negative");
+  queue->delay = resumeDelay;
   auto server =
       std::dynamic_pointer_cast<DataServer::ServiceImplementation>(grid.getDataServer_sptr());
   if (!server || producer.empty() || !limit || !select)
@@ -68,6 +95,7 @@ Preloader::Preloader(Engine& grid, std::string producer, std::size_t limit, Sele
       q->wake.wait(lock, [&] { return q->stopping || q->next.has_value(); });
       if (q->stopping)
         return;
+      q->completed.reset();
       auto event = *q->next;
       q->next.reset();
       auto revision = q->revision;
