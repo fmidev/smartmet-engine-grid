@@ -10,6 +10,10 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <charconv>
+#include <iostream>
+#include <limits>
+#include <stdexcept>
 #include <mutex>
 #include <numbers>
 #include <vector>
@@ -19,7 +23,18 @@ namespace SmartMet::Engine::Grid
 namespace
 {
 // Projected coordinates by geometry, wrap, flip and spatial reference
-Fmi::Cache::Cache<std::size_t, std::shared_ptr<const Fmi::CoordinateMatrix>> coordinate_cache(100);
+constexpr std::size_t MiB = 1024 * 1024;
+using Matrix = std::shared_ptr<const Fmi::CoordinateMatrix>;
+struct MatrixBytes
+{
+  static std::size_t getSize(const Matrix& matrix)
+  {
+    return 2 * sizeof(double) * matrix->width() * matrix->height();
+  }
+};
+
+// One budget for all geometries. Sharding would impose a smaller per-grid limit.
+Fmi::Cache::Cache<std::size_t, Matrix, MatrixBytes, 1> coordinate_cache(defaultCoordinateMiB * MiB);
 
 // The longitudes of the columns of a regular latitude-longitude grid made continuous and
 // centred on the range -180...180, or nothing if the longitudes depend on the row. Grid
@@ -232,6 +247,43 @@ std::shared_ptr<const Fmi::CoordinateMatrix> projectedCoordinates(
   {
     throw Fmi::Exception::Trace(BCP, "Failed to project native grid coordinates")
         .addParameter("Geometry", Fmi::to_string(theValues.geometry));
+  }
+}
+
+void initializeProjectedCoordinates(int maxMiB, const std::vector<std::string>& preload)
+{
+  if (maxMiB < 0 || static_cast<std::size_t>(maxMiB) > std::numeric_limits<std::size_t>::max() / MiB)
+    throw std::invalid_argument("Invalid projected coordinate cache limit");
+  const auto budget = maxMiB * MiB;
+  coordinate_cache.resize(budget);
+  if (!budget)
+    return;
+
+  // Prepare the highest-priority pairs first. Do not evict them while warming.
+  for (const auto& pair : preload)
+  {
+    try
+    {
+      int id = 0;
+      const auto* end = pair.data() + pair.size();
+      const auto [sep, error] = std::from_chars(pair.data(), end, id);
+      if (error != std::errc{} || sep == end || *sep != ':' || sep + 1 == end)
+        throw std::invalid_argument("Expected geometry:CRS");
+      const auto layout = gridLayout(id);
+      if (!layout)
+        throw std::invalid_argument("Unknown grid geometry");
+      const auto available = budget - coordinate_cache.size();
+      if (layout->nx + layout->global > available / (2 * sizeof(double)) / layout->ny)
+      {
+        std::cerr << "Skipping projected grid " << pair << " (cache budget)" << std::endl;
+        continue;
+      }
+      projectedCoordinates(*layout, Fmi::SpatialReference(std::string(sep + 1, end)));
+    }
+    catch (const std::exception& e)
+    {
+      std::cerr << "Cannot warm projected grid " << pair << " (" << e.what() << ")" << std::endl;
+    }
   }
 }
 }  // namespace SmartMet::Engine::Grid

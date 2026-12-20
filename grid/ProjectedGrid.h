@@ -2,6 +2,8 @@
 #include <macgyver/CacheStats.h>
 #include <memory>
 #include <optional>
+#include <string>
+#include <vector>
 
 namespace Fmi
 {
@@ -24,5 +26,8 @@ struct GridLayout
 std::optional<GridLayout> gridLayout(int geometry);
 std::shared_ptr<const Fmi::CoordinateMatrix> projectedCoordinates(
     const GridLayout& layout, const Fmi::SpatialReference& crs);
+// Startup only. Budget covers retained XY payload, not caller-held handles.
+inline constexpr int defaultCoordinateMiB = 512;
+void initializeProjectedCoordinates(int maxMiB, const std::vector<std::string>& preload);
 Fmi::Cache::CacheStats projectedCoordinateStats();
 }  // namespace SmartMet::Engine::Grid

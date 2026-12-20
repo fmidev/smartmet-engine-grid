@@ -511,6 +511,12 @@ Engine::Engine(const char* theConfigFile)
 
     SmartMet::Identification::gridDef.init(mGridConfigFile.c_str());
     Map::topography.init(mGridConfigFile.c_str(),true,true,true);
+
+    int coordinateMiB = defaultCoordinateMiB;
+    std::vector<std::string> coordinatePreload;
+    configurationFile.getAttributeValue("smartmet.engine.grid.projectedCoordinates.maxMiB", coordinateMiB);
+    configurationFile.getAttributeValue("smartmet.engine.grid.projectedCoordinates.preload", coordinatePreload);
+    initializeProjectedCoordinates(coordinateMiB, coordinatePreload);
   }
   catch (...)
   {

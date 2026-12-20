@@ -15,6 +15,7 @@ BOOST_AUTO_TEST_CASE(share_native_projection, *fixtures({CONFIG}))
 {
   requireFixture(CONFIG);
   SmartMet::Identification::gridDef.init(CONFIG);
+  const auto initialInserts = projectedCoordinateStats().inserts;
   auto grid = gridLayout(5100);
   BOOST_REQUIRE(grid);
   const Fmi::SpatialReference web("EPSG:3857");
@@ -30,7 +31,7 @@ BOOST_AUTO_TEST_CASE(share_native_projection, *fixtures({CONFIG}))
     BOOST_CHECK(requests[i].get() == first);
   BOOST_CHECK_EQUAL(first->width(), grid->nx + grid->global);
   BOOST_CHECK_EQUAL(first->height(), grid->ny);
-  BOOST_CHECK_EQUAL(projectedCoordinateStats().inserts, 1U);
+  BOOST_CHECK_EQUAL(projectedCoordinateStats().inserts, initialInserts + 1U);
 
   auto other = projectedCoordinates(*grid, Fmi::SpatialReference("EPSG:4326"));
   BOOST_CHECK(other != first);
@@ -41,12 +42,45 @@ BOOST_AUTO_TEST_CASE(share_native_projection, *fixtures({CONFIG}))
   auto invalid = *grid;
   --invalid.nx;
   BOOST_CHECK_THROW(projectedCoordinates(invalid, web), Fmi::Exception);
-  BOOST_CHECK_EQUAL(projectedCoordinateStats().inserts, 2U);
+  BOOST_CHECK_EQUAL(projectedCoordinateStats().inserts, initialInserts + 2U);
 
   auto reversed = *grid;
   reversed.flipped = !grid->flipped;
   auto flipped = projectedCoordinates(reversed, web);
   BOOST_CHECK(flipped != first);
   BOOST_CHECK_EQUAL(flipped->y(0, 0), first->y(0, first->height() - 1));
-  BOOST_CHECK_EQUAL(projectedCoordinateStats().inserts, 3U);
+  BOOST_CHECK_EQUAL(projectedCoordinateStats().inserts, initialInserts + 3U);
+}
+
+BOOST_AUTO_TEST_CASE(byte_budget_and_warmup, *fixtures({CONFIG}))
+{
+  requireFixture(CONFIG);
+  SmartMet::Identification::gridDef.init(CONFIG);
+  auto grid = gridLayout(5100);
+  BOOST_REQUIRE(grid);
+  const Fmi::SpatialReference web("EPSG:3857");
+  const auto bytes = 2 * sizeof(double) * (grid->nx + grid->global) * grid->ny;
+  BOOST_CHECK_THROW(initializeProjectedCoordinates(-1, {}), std::invalid_argument);
+  initializeProjectedCoordinates(0, {"5100:EPSG:3857"});
+  BOOST_CHECK_EQUAL(projectedCoordinateStats().size, 0U);
+  auto before = projectedCoordinateStats();
+  initializeProjectedCoordinates(64, {"bad", "5100:EPSG:3857", "5100:EPSG:4326"});
+  auto ready = projectedCoordinateStats();
+  BOOST_CHECK_EQUAL(ready.maxsize, 64U * 1024 * 1024);
+  BOOST_CHECK_EQUAL(ready.size, bytes);
+  BOOST_CHECK_EQUAL(ready.inserts, before.inserts + 1);
+  auto retained = projectedCoordinates(*grid, web);
+  BOOST_CHECK_EQUAL(projectedCoordinateStats().hits, ready.hits + 1);
+  auto other = projectedCoordinates(*grid, Fmi::SpatialReference("EPSG:4326"));
+  auto swapped = projectedCoordinateStats();
+  BOOST_CHECK_EQUAL(swapped.evictions, ready.evictions + 1);
+  BOOST_CHECK_EQUAL(swapped.size, bytes);
+  BOOST_CHECK_EQUAL(retained->height(), grid->ny);
+
+  initializeProjectedCoordinates(1, {});
+  BOOST_CHECK_EQUAL(projectedCoordinateStats().size, 0U);
+  auto uncached = projectedCoordinates(*grid, web);
+  BOOST_CHECK_EQUAL(uncached->height(), grid->ny);
+  BOOST_CHECK_EQUAL(projectedCoordinateStats().size, 0U);
+  initializeProjectedCoordinates(defaultCoordinateMiB, {});
 }
