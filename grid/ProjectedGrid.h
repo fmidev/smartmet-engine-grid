@@ -29,5 +29,12 @@ std::shared_ptr<const Fmi::CoordinateMatrix> projectedCoordinates(
 // Startup only. Budget covers retained XY payload, not caller-held handles.
 inline constexpr int defaultCoordinateMiB = 512;
 void initializeProjectedCoordinates(int maxMiB, const std::vector<std::string>& preload);
+// Startup consumers may reuse successful projections without pinning cached matrices.
+struct PreloadedGrid
+{
+  std::weak_ptr<const Fmi::CoordinateMatrix> coordinates;
+  std::shared_ptr<const Fmi::SpatialReference> crs;
+};
+std::vector<PreloadedGrid> preloadedGrids();
 Fmi::Cache::CacheStats projectedCoordinateStats();
 }  // namespace SmartMet::Engine::Grid

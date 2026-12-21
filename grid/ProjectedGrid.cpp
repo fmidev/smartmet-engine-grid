@@ -36,6 +36,9 @@ struct MatrixBytes
 // One budget for all geometries. Sharding would impose a smaller per-grid limit.
 Fmi::Cache::Cache<std::size_t, Matrix, MatrixBytes, 1> coordinate_cache(defaultCoordinateMiB * MiB);
 
+std::mutex preload_mutex;
+std::vector<PreloadedGrid> preloaded_grids;
+
 // Keep geographic axes separate on regular GRIB grids. The projected
 // matrix is still shared unchanged with all contour consumers.
 struct GeographicGrid
@@ -272,11 +275,19 @@ std::shared_ptr<const Fmi::CoordinateMatrix> projectedCoordinates(
   }
 }
 
+std::vector<PreloadedGrid> preloadedGrids()
+{
+  std::lock_guard lock(preload_mutex);
+  return preloaded_grids;
+}
+
 void initializeProjectedCoordinates(int maxMiB, const std::vector<std::string>& preload)
 {
   if (maxMiB < 0 || static_cast<std::size_t>(maxMiB) > std::numeric_limits<std::size_t>::max() / MiB)
     throw std::invalid_argument("Invalid projected coordinate cache limit");
   const auto budget = maxMiB * MiB;
+  std::lock_guard lock(preload_mutex);
+  preloaded_grids.clear();
   coordinate_cache.resize(budget);
   if (!budget)
     return;
@@ -300,7 +311,9 @@ void initializeProjectedCoordinates(int maxMiB, const std::vector<std::string>& 
         std::cerr << "Skipping projected grid " << pair << " (cache budget)" << std::endl;
         continue;
       }
-      projectedCoordinates(*layout, Fmi::SpatialReference(std::string(sep + 1, end)));
+      auto crs = std::make_shared<Fmi::SpatialReference>(std::string(sep + 1, end));
+      auto coordinates = projectedCoordinates(*layout, *crs);
+      preloaded_grids.push_back({coordinates, std::move(crs)});
     }
     catch (const std::exception& e)
     {
