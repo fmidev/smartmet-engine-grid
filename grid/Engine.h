@@ -23,6 +23,7 @@
 #include <spine/Table.h>
 #include <spine/Value.h>
 #include "DataEvent.h"
+#include "Preloader.h"
 #include "ParameterDetails.h"
 #include "Browser.h"
 #include "MetaData.h"
@@ -514,6 +515,11 @@ class Engine : public SmartMet::Spine::SmartMetEngine
     mutable ModificationLock                  mProducerInfoList_modificationLock;        //!< Lock protecting concurrent access to mProducerInfoList.
     mutable ProducerHash_map                  mProducerHashMap;                          //!< Per-producer content hashes for detecting new file arrivals.
     DataEventTracker                          mDataEventTracker;                         //!< Turns content server events into data events for the listeners.
+    std::unique_ptr<Preloader> mForecastPreloader;
+    std::vector<std::string> mForecastFields;
+    std::string mForecastProducer;
+    int mForecastMiB = 0;
+
     mutable ModificationLock                  mProducerHashMap_modificationLock;         //!< Lock protecting concurrent access to mProducerHashMap.
     mutable T::GenerationInfoList             mGenerationInfoList;                       //!< Cached list of known generations.
     mutable T::GeometryInfoList               mGeometryInfoList;                         //!< Cached list of known geometries.

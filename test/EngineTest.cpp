@@ -94,7 +94,8 @@ struct World
   // With autoMappings the only mapping file is the one the engine generates from the content
   explicit World(bool autoMappings = false,
                  const std::string &dataServerSettings = "",
-                 const std::string &contentCacheSettings = "")
+                 const std::string &contentCacheSettings = "",
+                 bool preloadFirst = false)
   {
     if (!exists(CONFIG) || !exists(PAL))
       return;  // the tests fail (or are skipped) on the missing fixtures
@@ -213,6 +214,14 @@ struct World
       boost::replace_all(conf,
                          "    requestForwardEnabled = false\n",
                          contentCacheSettings + "\n    requestForwardEnabled = false\n");
+    if (preloadFirst)
+    {
+      auto* first = file.getMessageByIndex(0);
+      const auto key = std::to_string(first->getGridGeometryId()) + ":" +
+                       std::to_string(first->getFmiParameterId());
+      boost::replace_first(conf, "grid :\n{", "grid :\n{\nforecastPreload : { producer = \"" +
+                           PRODUCER + "\"; fields = [\"" + key + "\"]; maxMiB = 64; };\n");
+    }
     writeFile(dir + "/grid-engine.conf", conf);
 
     engine = std::make_unique<TestEngine>((dir + "/grid-engine.conf").c_str());
@@ -267,6 +276,25 @@ bool close(double a, double b) { return std::fabs(a - b) <= 1e-3 * std::max(1.0,
 BOOST_TEST_GLOBAL_FIXTURE(GlobalFixture);
 
 BOOST_AUTO_TEST_SUITE(engine, *fixtures({CONFIG, PAL}))
+
+BOOST_AUTO_TEST_CASE(configured_preloader_warms_first_message, *fixtures({CONFIG, PAL}))
+{
+  withFmiErrors([] {
+    World w(false, "", "", true);
+    auto server = std::dynamic_pointer_cast<DataServer::ServiceImplementation>(
+        w.engine->getDataServer_sptr());
+    BOOST_REQUIRE(server);
+    uint key = 0;
+    UInt64 stamp = 0;
+    for (int attempt = 0; attempt < 200; ++attempt)
+    {
+      if (server->getValueCacheKey(1, 0, key, stamp))
+        return;
+      std::this_thread::sleep_for(std::chrono::milliseconds(25));
+    }
+    BOOST_FAIL("Configured forecast field was not cached");
+  });
+}
 
 BOOST_AUTO_TEST_CASE(producers)
 {

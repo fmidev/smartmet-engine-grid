@@ -517,6 +517,11 @@ Engine::Engine(const char* theConfigFile)
     configurationFile.getAttributeValue("smartmet.engine.grid.projectedCoordinates.maxMiB", coordinateMiB);
     configurationFile.getAttributeValue("smartmet.engine.grid.projectedCoordinates.preload", coordinatePreload);
     initializeProjectedCoordinates(coordinateMiB, coordinatePreload);
+    configurationFile.getAttributeValue("smartmet.engine.grid.forecastPreload.producer", mForecastProducer);
+    configurationFile.getAttributeValue("smartmet.engine.grid.forecastPreload.fields", mForecastFields);
+    configurationFile.getAttributeValue("smartmet.engine.grid.forecastPreload.maxMiB", mForecastMiB);
+    if (mForecastMiB < 0 || (mForecastMiB && (mForecastProducer.empty() || mForecastFields.empty())))
+      throw Fmi::Exception(BCP, "Forecast preloading requires a producer, fields and a positive MiB limit");
   }
   catch (...)
   {
@@ -643,6 +648,16 @@ void Engine::init()
         "Parameter mappings in the automatically updated mapping files");
     }
 
+    if (mForecastMiB > 0)
+    {
+      mForecastPreloader = std::make_unique<Preloader>(
+          *this, mForecastProducer, static_cast<std::size_t>(mForecastMiB) * 1024 * 1024,
+          [fields = mForecastFields](const DataEvent&, const T::ContentInfo& field) {
+            const auto key = std::to_string(field.mGeometryId) + ":" +
+                             std::to_string(field.mFmiParameterId);
+            return std::find(fields.begin(), fields.end(), key) != fields.end();
+          });
+    }
     startUpdateProcessing();
   }
   catch (...)
@@ -1298,6 +1313,7 @@ void Engine::shutdown()
   try
   {
     // No more data events, the listening plugins are shutting down too
+    mForecastPreloader.reset();
     mDataEventTracker.clear();
 
     if (!mEnabled)

@@ -1,13 +1,31 @@
-# Selective native grid preloading (prototype)
+# Selective native grid preloading
 
-The Grid-engine subscription is opt-in. It requires the generation listeners on
-the precontouring branch and matching grid-content and grid-files libraries
-with the local value cache identity API (tested with c64025c and 68dd789a).
-Build with the Spine active-request-count branch, which exposes
-Reactor::activeRequestCount() without copying the active requests. Use
-matching headers and libraries. For protection against two readers decoding
-the same JPEG2000 message use grid-files 4cff08c4 or later with that fix. It adds no configuration
-keys. No subscription exists until a consumer constructs a Preloader.
+The integration branch supports one optional local producer per engine. Add the
+following block inside smartmet.engine.grid to warm selected forecast fields.
+Use identifiers from the local content server.
+
+```conf
+forecastPreload : {
+  producer = "ecmwf_maailma_pinta.grib";
+  fields = ["5100:153", "5100:161"];
+  maxMiB = 32;
+};
+```
+
+A missing or zero maxMiB disables the subscription. A positive budget requires
+a local data server, a producer and a nonempty field list. Each string matches
+a decimal geometry ID and FMI parameter ID separated by a colon. All matching
+levels, lead times and ensemble members are eligible in file order until the
+pass reaches the limits below. The budget counts native float payloads and
+does not bound total process memory. Projected coordinates have an independent
+budget. Restart the engine to change the selection.
+
+The engine subscribes during initialization and releases the subscription
+before clearing listeners at shutdown. Build with matching Grid-content,
+Grid-files and Spine integration headers and libraries. Rebuild consumers of
+Engine.h after changing the engine layout.
+
+## Custom subscriptions
 
 A consumer such as WMS keeps one subscription for a local producer. This example
 uses the global test GRIB's FMI identifiers. Supply a deployment-specific
