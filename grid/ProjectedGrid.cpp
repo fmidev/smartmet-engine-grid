@@ -36,10 +36,34 @@ struct MatrixBytes
 // One budget for all geometries. Sharding would impose a smaller per-grid limit.
 Fmi::Cache::Cache<std::size_t, Matrix, MatrixBytes, 1> coordinate_cache(defaultCoordinateMiB * MiB);
 
+// Keep geographic axes separate on regular GRIB grids. The projected
+// matrix is still shared unchanged with all contour consumers.
+struct GeographicGrid
+{
+  std::size_t width;
+  std::vector<double> lon, lat;
+  T::Coordinate_svec nodes;
+
+  GeographicGrid(int geometry, std::size_t nx, std::size_t ny) : width(nx)
+  {
+    if (Identification::gridDef.getRegularLatLonAxes(geometry, lon, lat) &&
+        lon.size() == nx && lat.size() == ny)
+      return;
+    nodes = Identification::gridDef.getGridLatLonCoordinatesByGeometryId(geometry);
+    if (!nodes || nodes->size() != nx * ny)
+      width = 0;
+  }
+
+  T::Coordinate operator[](std::size_t i) const
+  {
+    return nodes ? (*nodes)[i] : T::Coordinate(lon[i % width], lat[i / width]);
+  }
+};
+
 // The longitudes of the columns of a regular latitude-longitude grid made continuous and
 // centred on the range -180...180, or nothing if the longitudes depend on the row. Grid
 // definitions may for example start a global grid at 180 and continue from -179.875.
-std::optional<std::vector<double>> column_longitudes(const T::Coordinate_vec& theLatLons,
+std::optional<std::vector<double>> column_longitudes(const GeographicGrid& theLatLons,
                                                      std::size_t theNX,
                                                      std::size_t theNY)
 {
@@ -74,7 +98,7 @@ std::optional<std::vector<double>> column_longitudes(const T::Coordinate_vec& th
 // Verify every node before projecting the two axes with the usual PROJ pipeline.
 // Curvilinear grids and other projections retain the per-node transformation.
 std::shared_ptr<const Fmi::CoordinateMatrix> mercator_axes(
-    const T::Coordinate_vec& ll,
+    const GeographicGrid& ll,
     const GridLayout& values,
     std::vector<double> x,
     std::size_t identity,
@@ -90,9 +114,10 @@ std::shared_ptr<const Fmi::CoordinateMatrix> mercator_axes(
   {
     const auto row = (values.flipped ? ny - 1 - j : j) * nx;
     y[j] = ll[row].y();
-    for (std::size_t i = 0; i < nx; ++i)
-      if (ll[row + i].y() != y[j] || ll[row + i].x() != ll[i].x())
-        return {};
+    if (ll.nodes)
+      for (std::size_t i = 0; i < nx; ++i)
+        if (ll[row + i].y() != y[j] || ll[row + i].x() != ll[i].x())
+          return {};
   }
 
   // Pad the shorter axis. Web Mercator transforms each ordinate independently.
@@ -137,10 +162,9 @@ std::optional<GridLayout> gridLayout(int geometry)
   if (geometry <= 0 || !Identification::gridDef.getGridDimensionsByGeometryId(geometry, nx, ny) ||
       nx < 2 || ny < 2)
     return {};
-  auto latlons = Identification::gridDef.getGridLatLonCoordinatesByGeometryId(geometry);
-  if (!latlons || latlons->size() != std::size_t(nx) * ny)
+  const GeographicGrid ll(geometry, nx, ny);
+  if (!ll.width)
     return {};
-  const auto& ll = *latlons;
   GridLayout ret{geometry, nx, ny, false, false};
   // Order the rows from south to north as in querydata
   const std::size_t mid = nx / 2;
@@ -197,14 +221,12 @@ std::shared_ptr<const Fmi::CoordinateMatrix> projectedCoordinates(
     if (!Identification::gridDef.getGridDimensionsByGeometryId(theValues.geometry, actualX, actualY) ||
         actualX != theValues.nx || actualY != theValues.ny)
       throw Fmi::Exception(BCP, "Grid dimensions do not match geometry");
-    auto latlons = Identification::gridDef.getGridLatLonCoordinatesByGeometryId(theValues.geometry);
     const auto nx = theValues.nx;
     const auto ny = theValues.ny;
     const auto width = nx + (theValues.global ? 1 : 0);
-    if (!latlons || latlons->size() != nx * ny)
+    const GeographicGrid ll(theValues.geometry, nx, ny);
+    if (!ll.width)
       throw Fmi::Exception(BCP, "Grid geometry coordinates do not match the values");
-
-    const auto& ll = *latlons;
     const auto lons = column_longitudes(ll, nx, ny);
     Fmi::CoordinateTransformation transformation("WGS84", theCRS);
     // Give the contour engine a geometry identity independent of the field values.

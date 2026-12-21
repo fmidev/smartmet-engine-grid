@@ -84,3 +84,27 @@ BOOST_AUTO_TEST_CASE(byte_budget_and_warmup, *fixtures({CONFIG}))
   BOOST_CHECK_EQUAL(projectedCoordinateStats().size, 0U);
   initializeProjectedCoordinates(defaultCoordinateMiB, {});
 }
+
+BOOST_AUTO_TEST_CASE(regular_axes_match_native_nodes, *fixtures({CONFIG}))
+{
+  auto& definitions = SmartMet::Identification::gridDef;
+  definitions.init(CONFIG);
+  std::vector<double> x, y;
+  for (int id : {5100, 5101, 5102, 5103})
+  {
+    BOOST_REQUIRE(definitions.getRegularLatLonAxes(id, x, y));
+    auto nodes = definitions.getGridLatLonCoordinatesByGeometryId(id);
+    BOOST_REQUIRE(nodes);
+    BOOST_REQUIRE_EQUAL(nodes->size(), x.size() * y.size());
+    for (std::size_t j = 0; j < y.size(); ++j)
+      for (std::size_t i = 0; i < x.size(); ++i)
+      {
+        const auto& node = (*nodes)[j * x.size() + i];
+        if (node.x() != x[i] || node.y() != y[j])
+          BOOST_FAIL("Axis mismatch for " << id << " at " << i << "," << j);
+      }
+  }
+  BOOST_CHECK(!definitions.getRegularLatLonAxes(5201, x, y));
+  BOOST_CHECK(!definitions.getRegularLatLonAxes(5900, x, y));
+  BOOST_REQUIRE(gridLayout(5201));
+}
