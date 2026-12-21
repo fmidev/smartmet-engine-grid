@@ -251,7 +251,8 @@ Engine::Engine(const char* theConfigFile)
     mRequestForwardEnabled = false;
     mContentServerStartTime = 0;
     mShutdownRequested = false;
-    mShutdownFinished = false;
+    // Shutdown may skip engines still being constructed. No services exist until init().
+    mShutdownFinished = true;
 
     mFileCache_enabled = false;
     mFileCache_directory = "/tmp";
@@ -580,6 +581,10 @@ void Engine::init()
       return;
     }
 
+    if (Spine::Reactor::isShuttingDown())
+      return;
+
+    mShutdownFinished = false;
     initMemoryMapper();
     clearMappings();
     initLogFiles();

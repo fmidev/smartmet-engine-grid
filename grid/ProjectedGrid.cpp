@@ -1,3 +1,4 @@
+#include <spine/Reactor.h>
 #include "ProjectedGrid.h"
 #include <gis/CoordinateMatrix.h>
 #include <gis/CoordinateTransformation.h>
@@ -295,6 +296,9 @@ void initializeProjectedCoordinates(int maxMiB, const std::vector<std::string>& 
   // Prepare the highest-priority pairs first. Do not evict them while warming.
   for (const auto& pair : preload)
   {
+    if (Spine::Reactor::isShuttingDown())
+      break;
+
     try
     {
       int id = 0;
