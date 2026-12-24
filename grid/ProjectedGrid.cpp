@@ -16,7 +16,6 @@
 #include <limits>
 #include <stdexcept>
 #include <mutex>
-#include <numbers>
 #include <vector>
 
 namespace SmartMet::Engine::Grid
@@ -132,7 +131,7 @@ std::shared_ptr<const Fmi::CoordinateMatrix> mercator_axes(
     return {};
   // PROJ wraps a half-cell-offset closing meridian back to the west.
   if (values.global && x[nx] < x[nx - 1])
-    x[nx] += 2 * std::numbers::pi * 6378137.0;
+    x[nx] += 2 * M_PI * 6378137.0;
   for (std::size_t i = 0; i < width; ++i)
     if (!std::isfinite(x[i]) || (i && x[i] <= x[i - 1]))
       return {};
