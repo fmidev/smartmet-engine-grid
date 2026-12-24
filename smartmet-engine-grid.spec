@@ -3,7 +3,7 @@
 %define SPECNAME smartmet-engine-%{DIRNAME}
 Summary: SmartMet grid engine
 Name: %{SPECNAME}
-Version: 26.12.24
+Version: 26.12.25
 Release: 1%{?dist}.fmi
 License: MIT
 Group: SmartMet/Engines
@@ -22,7 +22,7 @@ BuildRoot: %{_tmppath}/%{name}-%{version}-%{release}-root-%(%{__id_u} -n)
 
 BuildRequires: rpm-build
 BuildRequires: gcc-c++
-BuildRequires: smartmet-library-spine-devel >= 26.12.24
+BuildRequires: smartmet-library-spine-devel >= 26.12.25-1
 BuildRequires: smartmet-library-grid-content-devel >= 26.12.21
 BuildRequires: smartmet-library-grid-files-devel >= 26.12.24
 BuildRequires: smartmet-library-macgyver-devel >= 26.12.3
@@ -37,7 +37,7 @@ BuildRequires: postgresql15-devel
 Requires: %{smartmet_boost}-thread
 Requires: smartmet-library-grid-content >= 26.12.21
 Requires: smartmet-library-grid-files >= 26.12.24
-Requires: smartmet-library-spine >= 26.12.24
+Requires: smartmet-library-spine >= 26.12.25-1
 Requires: smartmet-library-macgyver >= 26.12.3
 Requires: smartmet-library-gis >= 26.12.21-4
 Requires: omniORB-devel
@@ -50,7 +50,7 @@ Requires: omniORB-devel
 #TestRequires: smartmet-library-grid-files-devel >= 26.12.24
 #TestRequires: smartmet-library-gis-devel >= 26.12.21-4
 #TestRequires: smartmet-library-newbase-devel >= 26.12.3
-#TestRequires: smartmet-library-spine-devel >= 26.12.24
+#TestRequires: smartmet-library-spine-devel >= 26.12.25-1
 #TestRequires: smartmet-library-grid-files-test >= 26.11.25
 #TestRequires: smartmet-test-data
 
@@ -87,7 +87,7 @@ Group: SmartMet/Development
 Provides: %{SPECNAME}-devel
 Requires: smartmet-library-grid-content-devel >= 26.12.21
 Requires: %{SPECNAME} = %{version}-%{release}
-Requires: smartmet-library-spine-devel >= 26.12.24
+Requires: smartmet-library-spine-devel >= 26.12.25-1
 Requires: smartmet-library-macgyver-devel >= 26.12.3
 Requires: smartmet-library-gis-devel
 Requires: smartmet-library-grid-files-devel >= 26.12.24
@@ -121,6 +121,10 @@ rm -rf $RPM_BUILD_ROOT
 %{_includedir}/smartmet/engines/%{DIRNAME}
 
 %changelog
+* Fri Dec 25 2026 Mika Heiskanen <mika.heiskanen@fmi.fi> - 26.12.25-1.fmi
+- Forecast preloading can wait for a quiet interval after HTTP requests (forecastPreload.resumeDelay in milliseconds)
+- Requires spine 26.12.25-1 for Reactor::completedRequestCount()
+
 * Thu Dec 24 2026 Mika Heiskanen <mika.heiskanen@fmi.fi> - 26.12.24-1.fmi
 - Optional preloading of selected forecast fields of new model runs (forecastPreload), in a low priority thread which yields to HTTP requests
 - Shared cache of native grid coordinates projected to map projections (projectedCoordinates.maxMiB), with optional preloading at startup (projectedCoordinates.preload)
