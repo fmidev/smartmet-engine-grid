@@ -523,6 +523,9 @@ Engine::Engine(const char* theConfigFile)
     configurationFile.getAttributeValue("smartmet.engine.grid.forecastPreload.maxMiB", mForecastMiB);
     if (mForecastMiB < 0 || (mForecastMiB && (mForecastProducer.empty() || mForecastFields.empty())))
       throw Fmi::Exception(BCP, "Forecast preloading requires a producer, fields and a positive MiB limit");
+    configurationFile.getAttributeValue("smartmet.engine.grid.forecastPreload.resumeDelay", mForecastResumeDelay);
+    if (mForecastResumeDelay < 0)
+      throw Fmi::Exception(BCP, "Forecast preloading resume delay cannot be negative");
   }
   catch (...)
   {
@@ -661,7 +664,8 @@ void Engine::init()
             const auto key = std::to_string(field.mGeometryId) + ":" +
                              std::to_string(field.mFmiParameterId);
             return std::find(fields.begin(), fields.end(), key) != fields.end();
-          });
+          },
+          Preloader::Done{}, std::chrono::milliseconds(mForecastResumeDelay));
     }
     startUpdateProcessing();
   }

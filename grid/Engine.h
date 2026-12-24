@@ -519,6 +519,7 @@ class Engine : public SmartMet::Spine::SmartMetEngine
     std::vector<std::string> mForecastFields;
     std::string mForecastProducer;
     int mForecastMiB = 0;
+    int mForecastResumeDelay = 0;  // milliseconds of quiet after requests before preloading resumes
 
     mutable ModificationLock                  mProducerHashMap_modificationLock;         //!< Lock protecting concurrent access to mProducerHashMap.
     mutable T::GenerationInfoList             mGenerationInfoList;                       //!< Cached list of known generations.
