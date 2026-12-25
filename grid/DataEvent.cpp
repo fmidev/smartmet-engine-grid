@@ -45,6 +45,23 @@ void callListener(const DataListener& listener,const DataEvent& event)
 }
 
 
+// Result of a content server lookup. A failure must not interrupt processing the events, since
+// the event position has already moved past them.
+
+template <typename F>
+int lookup(const F& func)
+{
+  try
+  {
+    return func();
+  }
+  catch (...)
+  {
+    return ContentServer::Result::UNEXPECTED_EXCEPTION;
+  }
+}
+
+
 // Events after which the generation list must be compared with the known one
 
 bool requiresResync(uint type)
@@ -111,24 +128,30 @@ std::size_t DataEventTracker::addListener(DataListener listener,bool replay)
 
 
 
-/*! \brief Remove a listener. Unknown tokens are ignored. */
+/*! \brief Remove a listener, waiting for it if it is running. Unknown tokens are ignored. */
 
 void DataEventTracker::removeListener(std::size_t token)
 {
-  std::scoped_lock lock(mListenerMutex);
-  auto listeners = std::make_shared<Listeners>(*mListeners.load());
-  listeners->erase(token);
-  mListeners.store(listeners);
+  {
+    std::scoped_lock lock(mListenerMutex);
+    auto listeners = std::make_shared<Listeners>(*mListeners.load());
+    listeners->erase(token);
+    mListeners.store(listeners);
+  }
+  std::scoped_lock wait(mCallMutex);
 }
 
 
 
-/*! \brief Remove all listeners. */
+/*! \brief Remove all listeners, waiting for the one running. */
 
 void DataEventTracker::clear()
 {
-  std::scoped_lock lock(mListenerMutex);
-  mListeners.store(std::make_shared<const Listeners>());
+  {
+    std::scoped_lock lock(mListenerMutex);
+    mListeners.store(std::make_shared<const Listeners>());
+  }
+  std::scoped_lock wait(mCallMutex);
 }
 
 
@@ -155,7 +178,8 @@ void DataEventTracker::poll(ContentServer::ServiceInterface& contentServer)
       else
       {
         const bool listening = !mListeners.load()->empty();
-        bool resyncNeeded = false;
+        if (eventsRestarted(contentServer))
+          mResyncPending = true;
 
         // Generations added or updated, in the order they were first seen
         std::vector<T::GenerationId> changed;
@@ -170,6 +194,31 @@ void DataEventTracker::poll(ContentServer::ServiceInterface& contentServer)
           removed.erase(generationId);
         };
 
+        // Mark the generation of a file changed. A file whose lookup fails is tried again on the
+        // next poll, unless it does not exist anymore.
+        auto fileChanged = [&](T::FileId fileId)
+        {
+          auto pos = fileGenerations.find(fileId);
+          if (pos == fileGenerations.end())
+          {
+            T::FileInfo fileInfo;
+            T::GenerationId generationId = 0;
+            const int result = lookup([&]() { return contentServer.getFileInfoById(sessionId,fileId,fileInfo); });
+            if (result == ContentServer::Result::OK)
+              generationId = fileInfo.mGenerationId;
+            else if (result != ContentServer::Result::DATA_NOT_FOUND)
+              mPendingFiles.insert(fileId);
+            pos = fileGenerations.emplace(fileId,generationId).first;
+          }
+          if (pos->second != 0 && removed.find(pos->second) == removed.end())
+            markChanged(pos->second);
+        };
+
+        for (auto generationId : std::exchange(mPendingGenerations,{}))
+          markChanged(generationId);
+        for (auto fileId : std::exchange(mPendingFiles,{}))
+          fileChanged(fileId);
+
         while (true)
         {
           T::EventInfoList eventList;
@@ -182,7 +231,7 @@ void DataEventTracker::poll(ContentServer::ServiceInterface& contentServer)
 
           // Events were lost if the content server reloaded or the oldest events were dropped
           if (event->mServerTime != mServerTime || (mNextEventId > 0 && event->mEventId > mNextEventId))
-            resyncNeeded = true;
+            mResyncPending = true;
           mServerTime = event->mServerTime;
 
           for (; event != nullptr; event = event->nextItem)
@@ -191,7 +240,7 @@ void DataEventTracker::poll(ContentServer::ServiceInterface& contentServer)
 
             if (requiresResync(event->mType))
             {
-              resyncNeeded = true;
+              mResyncPending = true;
               continue;
             }
 
@@ -220,25 +269,10 @@ void DataEventTracker::poll(ContentServer::ServiceInterface& contentServer)
               case ContentServer::EventType::FILE_UPDATED:
               case ContentServer::EventType::CONTENT_ADDED:
               case ContentServer::EventType::CONTENT_UPDATED:
-              {
                 // Content changes matter only to listeners, and resolving them costs a lookup
-                if (!listening)
-                  break;
-
-                T::FileId fileId = event->mId1;
-                auto pos = fileGenerations.find(fileId);
-                if (pos == fileGenerations.end())
-                {
-                  T::FileInfo fileInfo;
-                  T::GenerationId generationId = 0;
-                  if (contentServer.getFileInfoById(sessionId,fileId,fileInfo) == ContentServer::Result::OK)
-                    generationId = fileInfo.mGenerationId;
-                  pos = fileGenerations.emplace(fileId,generationId).first;
-                }
-                if (pos->second != 0 && removed.find(pos->second) == removed.end())
-                  markChanged(pos->second);
+                if (listening)
+                  fileChanged(event->mId1);
                 break;
-              }
 
               default:
                 break;
@@ -249,7 +283,7 @@ void DataEventTracker::poll(ContentServer::ServiceInterface& contentServer)
             break;
         }
 
-        if (resyncNeeded)
+        if (mResyncPending)
         {
           resync(contentServer,events);
         }
@@ -268,8 +302,13 @@ void DataEventTracker::poll(ContentServer::ServiceInterface& contentServer)
           for (auto generationId : changed)
           {
             T::GenerationInfo info;
-            if (contentServer.getGenerationInfoById(sessionId,generationId,info) != ContentServer::Result::OK)
+            const int result = lookup([&]() { return contentServer.getGenerationInfoById(sessionId,generationId,info); });
+            if (result != ContentServer::Result::OK)
+            {
+              if (result != ContentServer::Result::DATA_NOT_FOUND)
+                mPendingGenerations.insert(generationId);
               continue;
+            }
 
             Generation gen;
             gen.producerId = info.mProducerId;
@@ -292,6 +331,32 @@ void DataEventTracker::poll(ContentServer::ServiceInterface& contentServer)
   catch (...)
   {
     throw Fmi::Exception::Trace(BCP,"Grid data event polling failed");
+  }
+}
+
+
+
+/*! \brief Check whether the event ids have started again from a smaller number, as they do when the
+    content server is restarted. No events would be received after that. */
+
+bool DataEventTracker::eventsRestarted(ContentServer::ServiceInterface& contentServer)
+{
+  try
+  {
+    T::EventInfo last;
+    const int result = contentServer.getLastEventInfo(sessionId,0,last);
+
+    // The id is zero while the content is being reloaded
+    if (result != ContentServer::Result::OK || last.mEventId == 0 || last.mEventId + 1 >= mNextEventId)
+      return false;
+
+    mNextEventId = last.mEventId + 1;
+    mServerTime = last.mServerTime;
+    return true;
+  }
+  catch (...)
+  {
+    throw Fmi::Exception::Trace(BCP,"Operation failed!");
   }
 }
 
@@ -342,11 +407,7 @@ void DataEventTracker::resync(ContentServer::ServiceInterface& contentServer,Dat
   {
     Generations generations;
     if (!readGenerations(contentServer,generations))
-    {
-      // Try again on the next poll
-      mInitialized = false;
-      return;
-    }
+      return;  // Try again on the next poll
 
     for (const auto& old : mGenerations)
     {
@@ -359,11 +420,18 @@ void DataEventTracker::resync(ContentServer::ServiceInterface& contentServer,Dat
       auto pos = mGenerations.find(gen.first);
       if (pos == mGenerations.end())
         events.push_back(makeEvent(DataEvent::Type::Added,gen.first,gen.second));
+      else if (pos->second.producerId != gen.second.producerId || pos->second.analysisTime != gen.second.analysisTime)
+      {
+        // The ids have started again, and the id now belongs to other data
+        events.push_back(makeEvent(DataEvent::Type::Removed,pos->first,pos->second));
+        events.push_back(makeEvent(DataEvent::Type::Added,gen.first,gen.second));
+      }
       else if (pos->second.status != gen.second.status || pos->second.modificationTime != gen.second.modificationTime)
         events.push_back(makeEvent(DataEvent::Type::Updated,gen.first,gen.second));
     }
 
     mGenerations = std::move(generations);
+    mResyncPending = false;
   }
   catch (...)
   {
@@ -442,8 +510,15 @@ void DataEventTracker::notify(const DataEvents& events) const
 
   const auto listeners = mListeners.load();
   for (const auto& event : events)
+  {
     for (const auto& listener : *listeners)
-      callListener(listener.second,event);
+    {
+      std::scoped_lock lock(mCallMutex);
+      const auto current = mListeners.load();
+      if (current->find(listener.first) != current->end())
+        callListener(listener.second,event);
+    }
+  }
 }
 
 

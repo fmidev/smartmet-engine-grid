@@ -7,6 +7,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -65,6 +66,9 @@ using DataListener = std::function<void(const DataEvent& event)>;
  *
  *  Listeners are kept in an immutable map which is replaced whenever a listener is
  *  added or removed, hence notifying takes no lock that requests would take.
+ *
+ *  A listener is not running anymore when removeListener() or clear() returns, hence they
+ *  must not be called while holding a lock the listener takes.
  */
 // ====================================================================================
 
@@ -96,6 +100,7 @@ class DataEventTracker
     void                resync(ContentServer::ServiceInterface& contentServer,DataEvents& events);
     bool                readGenerations(ContentServer::ServiceInterface& contentServer,Generations& generations);
     std::string         producerName(ContentServer::ServiceInterface& contentServer,T::ProducerId producerId);
+    bool                eventsRestarted(ContentServer::ServiceInterface& contentServer);
     void                notify(const DataEvents& events) const;
 
     static DataEvent    makeEvent(DataEvent::Type type,T::GenerationId generationId,const Generation& generation);
@@ -105,9 +110,16 @@ class DataEventTracker
     Fmi::AtomicSharedPtr<const Listeners>   mListeners{std::make_shared<const Listeners>()};
     std::size_t                             mNextToken = 1;
 
+    // Held while a listener is called, so that a listener is not running anymore once it has been
+    // removed. Recursive since a listener may remove itself.
+    mutable std::recursive_mutex            mCallMutex;
+
     // Tracking state, modified only by poll() while holding mStateMutex
     mutable std::mutex                      mStateMutex;
     bool                                    mInitialized = false;
+    bool                                    mResyncPending = false;
+    std::set<T::GenerationId>               mPendingGenerations;  // lookup failed, tried again
+    std::set<T::FileId>                     mPendingFiles;        // lookup failed, tried again
     T::EventId                              mNextEventId = 0;
     time_t                                  mServerTime = 0;
     Generations                             mGenerations;

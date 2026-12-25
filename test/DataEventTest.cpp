@@ -9,8 +9,11 @@
 #include <grid-content/contentServer/definition/GenerationInfo.h>
 #include <grid-content/contentServer/definition/ProducerInfo.h>
 #include <grid-content/contentServer/memory/MemoryImplementation.h>
+#include <atomic>
+#include <chrono>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <vector>
 #include "grid/DataEvent.h"
 
@@ -22,9 +25,32 @@ namespace
 {
 const T::SessionId session = 0;
 
+// A content server whose lookups can be made to fail
+class TestServer : public ContentServer::MemoryImplementation
+{
+ public:
+  bool failing = false;
+
+ protected:
+  int _getFileInfoById(T::SessionId sessionId, T::FileId fileId, T::FileInfo& fileInfo) override
+  {
+    if (failing)
+      throw std::runtime_error("lookup failure");
+    return MemoryImplementation::_getFileInfoById(sessionId, fileId, fileInfo);
+  }
+  int _getGenerationInfoById(T::SessionId sessionId,
+                             T::GenerationId generationId,
+                             T::GenerationInfo& generationInfo) override
+  {
+    if (failing)
+      return ContentServer::Result::PERMANENT_STORAGE_ERROR;
+    return MemoryImplementation::_getGenerationInfoById(sessionId, generationId, generationInfo);
+  }
+};
+
 struct Content
 {
-  ContentServer::MemoryImplementation server;
+  TestServer server;
 
   Content()
   {
@@ -185,4 +211,120 @@ BOOST_AUTO_TEST_CASE(bulk_deletion_resyncs)
   BOOST_REQUIRE_EQUAL(rec.events.size(), 2U);
   for (const auto& e : rec.events)
     BOOST_CHECK(e.type == DataEvent::Type::Removed);
+}
+
+BOOST_AUTO_TEST_CASE(event_ids_restart)
+{
+  DataEventTracker tracker;
+  Recorder rec;
+  {
+    Content content;
+    for (int i = 1; i <= 5; i++)
+      content.addGeneration(i, "20261218T0" + std::to_string(i) + "0000");
+    tracker.poll(content.server);
+  }
+  tracker.addListener(rec.listener(), false);
+
+  // A new server whose event ids are smaller than the ones already seen
+  Content restarted;
+  // The server gives the ids: the second one now belongs to other data
+  restarted.addGeneration(1, "20261218T010000");
+  const auto reused = restarted.addGeneration(2, "20261218T090000");
+  BOOST_CHECK_EQUAL(reused, 2U);
+  tracker.poll(restarted.server);
+
+  int added = 0;
+  int removed = 0;
+  for (const auto& e : rec.events)
+  {
+    if (e.type == DataEvent::Type::Added)
+    {
+      ++added;
+      BOOST_CHECK_EQUAL(e.generationId, reused);
+      BOOST_CHECK_EQUAL(e.analysisTime, "20261218T090000");
+    }
+    if (e.type == DataEvent::Type::Removed)
+      ++removed;
+  }
+  BOOST_CHECK_EQUAL(added, 1);
+  BOOST_CHECK_EQUAL(removed, 4);
+
+  // And its new events are received
+  rec.events.clear();
+  const auto next = restarted.addGeneration(3, "20261218T100000");
+  tracker.poll(restarted.server);
+  BOOST_REQUIRE_EQUAL(rec.events.size(), 1U);
+  BOOST_CHECK_EQUAL(rec.events[0].generationId, next);
+}
+
+BOOST_AUTO_TEST_CASE(failed_lookups_are_tried_again)
+{
+  Content content;
+  DataEventTracker tracker;
+  Recorder rec;
+  auto gen1 = content.addGeneration(1, "20261218T060000");
+  tracker.poll(content.server);
+  tracker.addListener(rec.listener(), false);
+
+  content.server.failing = true;
+  content.addFile(100, gen1);
+  auto gen2 = content.addGeneration(2, "20261218T090000");
+  tracker.poll(content.server);
+  tracker.poll(content.server);
+  BOOST_CHECK(rec.events.empty());
+
+  content.server.failing = false;
+  tracker.poll(content.server);
+  BOOST_REQUIRE_EQUAL(rec.events.size(), 2U);
+  for (const auto& e : rec.events)
+  {
+    const auto expected = (e.generationId == gen2 ? DataEvent::Type::Added : DataEvent::Type::Updated);
+    BOOST_CHECK(e.type == expected);
+  }
+
+  rec.events.clear();
+  tracker.poll(content.server);
+  BOOST_CHECK(rec.events.empty());
+}
+
+BOOST_AUTO_TEST_CASE(removal_waits_for_the_listener)
+{
+  Content content;
+  DataEventTracker tracker;
+  tracker.poll(content.server);
+
+  std::atomic<bool> entered{false};
+  std::atomic<bool> finished{false};
+  auto token = tracker.addListener(
+      [&](const DataEvent&)
+      {
+        entered = true;
+        std::this_thread::sleep_for(std::chrono::milliseconds(300));
+        finished = true;
+      },
+      false);
+
+  // A listener may remove itself
+  std::size_t own = 0;
+  int calls = 0;
+  own = tracker.addListener(
+      [&](const DataEvent&)
+      {
+        ++calls;
+        tracker.removeListener(own);
+      },
+      false);
+
+  content.addGeneration(1, "20261218T060000");
+  std::thread poller([&] { tracker.poll(content.server); });
+  while (!entered)
+    std::this_thread::yield();
+  tracker.removeListener(token);
+  BOOST_CHECK(finished);
+  poller.join();
+  BOOST_CHECK_EQUAL(calls, 1);
+
+  content.addGeneration(2, "20261218T090000");
+  tracker.poll(content.server);
+  BOOST_CHECK_EQUAL(calls, 1);
 }
