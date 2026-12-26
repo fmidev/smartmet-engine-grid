@@ -28,6 +28,7 @@
 #include <functional>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <thread>
 #include <unistd.h>
 
@@ -2857,20 +2858,32 @@ void Engine::getExtParameterNames(const std::string& producerAlias,const std::ve
     {
       //printf(" --- %u %d\n",g->first,g->second);
       //T::GenerationInfo *gInfo = mGenerationInfoList.getGenerationInfoById(g->first);
-      T::GeometryInfo *geom = mGeometryInfoList.getGeometryInfoById(g->first,g->second,0);
-      if (!geom)
-        geom = tmpGeometryInfoList.getGeometryInfoById(g->first,g->second,0);
+
+      // The update thread replaces the lists, so the information is copied while they are locked
+
+      std::optional<T::GeometryInfo> geom;
+      std::optional<T::ProducerInfo> pInfo;
+      {
+        AutoReadLock lock(&mProducerInfoList_modificationLock);
+        T::GeometryInfo *info = mGeometryInfoList.getGeometryInfoById(g->first,g->second,0);
+        if (!info)
+          info = tmpGeometryInfoList.getGeometryInfoById(g->first,g->second,0);
+
+        if (info)
+        {
+          geom = *info;
+          T::ProducerInfo *producer = mProducerInfoList.getProducerInfoById(info->mProducerId);
+          if (producer)
+            pInfo = *producer;
+        }
+      }
 
       if (geom && geom->mModificationTime > modTime)
       {
         modTime = geom->mModificationTime;
       }
 
-      if (!geom ||  !mParameterMappingDefinitions)
-        continue;
-
-      T::ProducerInfo *pInfo = mProducerInfoList.getProducerInfoById(geom->mProducerId);
-      if (pInfo)
+      if (geom && pInfo && mParameterMappingDefinitions)
         addAliasedParameterNames(producerAlias,*pInfo,*geom,contentServer,paramList1,paramList2);
     }
   }
