@@ -4979,6 +4979,7 @@ void Engine::getVerticalGrid(
     }
 
     auto points = getIsocirclePoints(lon1, lat1, lon2, lat2, steps);
+    uint rows = 0;
 
     for (auto level = levels1.rbegin(); level != levels1.rend(); ++level)
     {
@@ -5002,6 +5003,7 @@ void Engine::getVerticalGrid(
       uint sz = points.first.size();
       if (result1 == 0 && result2 == 0 && valueVec.size() == sz && heightVec.size() == sz)
       {
+        rows++;
         for (uint t = 0; t < sz; t++)
         {
           auto dist = points.second[t];
@@ -5013,7 +5015,9 @@ void Engine::getVerticalGrid(
     }
 
     gridWidth = points.first.size();
-    gridHeight = levels1.size();
+
+    // Levels without data have been skipped
+    gridHeight = rows;
 
 #if 0
     int imageWidth = 1000; // points.first.size()*mp;
