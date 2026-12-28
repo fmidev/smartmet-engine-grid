@@ -16,6 +16,7 @@
 #include <macgyver/Exception.h>
 #include <spine/HTTP.h>
 #include <fstream>
+#include <mutex>
 #include <ctime>
 #include <optional>
 #include <sstream>
@@ -59,6 +60,11 @@ namespace Grid
 
 namespace
 {
+// The browser pages are requested by several threads at the same time. There is only one
+// browser in a process, and the mutexes are here in order to keep the class as it is.
+std::mutex browserCacheMutex;      // content list cache
+std::mutex browserFilenamesMutex;  // mFilenames
+
 std::string esc(const std::string& theValue)
 {
   return Spine::htmlescape(theValue);
@@ -673,6 +679,7 @@ void Browser::readContentTimes(const Spine::HTTP::Request& theRequest,T::Content
 
 void Browser::invalidateCachedFile(T::FileId fileId)
 {
+  std::lock_guard<std::mutex> lock(browserCacheMutex);
   for (std::size_t t=0; t<CONTENT_CACHE_SIZE; t++)
   {
     if (mCachedFileId[t] == fileId)
@@ -729,12 +736,15 @@ void Browser::modifyContent(SessionManagement::SessionInfo& session,const Spine:
         }
         else
         {
-          for (std::size_t t=0; t<CONTENT_CACHE_SIZE; t++)
           {
-            if (mCachedFileId[t] == fileId)
+            std::lock_guard<std::mutex> lock(browserCacheMutex);
+            for (std::size_t t=0; t<CONTENT_CACHE_SIZE; t++)
             {
-              mCachedContentInfoList[t].deleteContentInfoByFileIdAndMessageIndex(fileId,messageIndex);
-              break;
+              if (mCachedFileId[t] == fileId)
+              {
+                mCachedContentInfoList[t].deleteContentInfoByFileIdAndMessageIndex(fileId,messageIndex);
+                break;
+              }
             }
           }
           messageIndex = 0xFFFFFFFF;
@@ -760,31 +770,36 @@ T::ContentInfoList* Browser::getContentList(ContentServer::ServiceInterface& con
 {
   try
   {
-    T::ContentInfoList *cList = &contentInfoList;
+    // The cache is shared by all the requests, and another request may replace or modify
+    // any of its lists at any time. The caller hence always gets a copy of its own.
 
-    for (std::size_t t=0; t<CONTENT_CACHE_SIZE; t++)
     {
-      if (mCachedFileId[t] == fileId)
+      std::lock_guard<std::mutex> lock(browserCacheMutex);
+      for (std::size_t t=0; t<CONTENT_CACHE_SIZE; t++)
       {
-        cList = &mCachedContentInfoList[t];
-        break;
+        if (mCachedFileId[t] == fileId)
+        {
+          if (mCachedContentInfoList[t].getLength() > 0)
+          {
+            contentInfoList = mCachedContentInfoList[t];
+            return &contentInfoList;
+          }
+          break;
+        }
       }
     }
 
-    if (cList == &contentInfoList || cList->getLength() == 0)
+    contentServer.getContentListByFileId(0,fileId,contentInfoList);
+    if (contentInfoList.getLength() > 1000)
     {
-      contentServer.getContentListByFileId(0,fileId,contentInfoList);
-      if (contentInfoList.getLength() > 1000)
-      {
-        uint idx = mCachedContentCount % CONTENT_CACHE_SIZE;
-        mCachedContentInfoList[idx] = contentInfoList;
-        mCachedFileId[idx] = fileId;
-        cList = &mCachedContentInfoList[idx];
-        mCachedContentCount++;
-      }
+      std::lock_guard<std::mutex> lock(browserCacheMutex);
+      uint idx = mCachedContentCount % CONTENT_CACHE_SIZE;
+      mCachedContentInfoList[idx] = contentInfoList;
+      mCachedFileId[idx] = fileId;
+      mCachedContentCount++;
     }
 
-    return cList;
+    return &contentInfoList;
   }
   catch (...)
   {
@@ -2575,9 +2590,14 @@ bool Browser::page_luaFile(const SessionManagement::SessionInfo& /*session*/,con
     if (!hashStr)
       return false;
 
-    auto fname = mFilenames.find(*hashStr);
-    if (fname == mFilenames.end())
-      return false;
+    std::string filename;
+    {
+      std::lock_guard<std::mutex> lock(browserFilenamesMutex);
+      auto fname = mFilenames.find(*hashStr);
+      if (fname == mFilenames.end())
+        return false;
+      filename = fname->second;
+    }
 
 
     std::ostringstream output;
@@ -2592,14 +2612,14 @@ bool Browser::page_luaFile(const SessionManagement::SessionInfo& /*session*/,con
     output << "<A href=\"grid-admin?target=grid-engine&page=configuration\">Configuration</A> / ";
     output << "<A href=\"grid-admin?target=grid-engine&page=luaFiles\">LUA files</A> / ";
     output << "<HR>\n";
-    output << "<H2>" << esc(fname->second) << "</H2>\n";
+    output << "<H2>" << esc(filename) << "</H2>\n";
     output << "<HR>\n";
 
     output << "<PRE style=\"background-color: #F0F0F0;\">\n";
 
 
     output << "\n";
-    includeFile(output,fname->second.c_str());
+    includeFile(output,filename.c_str());
     output << "\n";
 
     output << "</PRE>\n";
@@ -2693,8 +2713,10 @@ bool Browser::page_luaFiles(const SessionManagement::SessionInfo& /*session*/,co
     {
       const std::size_t hash = Fmi::hash(luaFile);
       std::string hashStr = std::to_string(hash);
-      if (mFilenames.find(hashStr) == mFilenames.end())
+      {
+        std::lock_guard<std::mutex> lock(browserFilenamesMutex);
         mFilenames.insert(std::pair<std::string,std::string>(hashStr,luaFile));
+      }
 
       fg = "#000000";
       bg = "#FFFFFF";
@@ -2736,9 +2758,14 @@ bool Browser::page_parameterAliasFile(const SessionManagement::SessionInfo& /*se
     if (!hashStr)
       return false;
 
-    auto fname = mFilenames.find(*hashStr);
-    if (fname == mFilenames.end())
-      return false;
+    std::string filename;
+    {
+      std::lock_guard<std::mutex> lock(browserFilenamesMutex);
+      auto fname = mFilenames.find(*hashStr);
+      if (fname == mFilenames.end())
+        return false;
+      filename = fname->second;
+    }
 
 
     std::ostringstream output;
@@ -2753,13 +2780,13 @@ bool Browser::page_parameterAliasFile(const SessionManagement::SessionInfo& /*se
     output << "<A href=\"grid-admin?target=grid-engine&page=configuration\">Configuration</A> / ";
     output << "<A href=\"grid-admin?target=grid-engine&page=parameterAliasFiles\">Parameter alias files</A> / ";
     output << "<HR>\n";
-    output << "<H2>" << esc(fname->second) << "</H2>\n";
+    output << "<H2>" << esc(filename) << "</H2>\n";
     output << "<HR>\n";
 
     output << "<PRE style=\"background-color: #F0F0F0;\">\n";
 
     output << "\n";
-    includeFile(output,fname->second.c_str());
+    includeFile(output,filename.c_str());
     output << "\n";
 
     output << "</PRE>\n";
@@ -2839,8 +2866,10 @@ bool Browser::page_parameterAliasFiles(const SessionManagement::SessionInfo& /*s
     {
       const std::size_t hash = Fmi::hash(parameterAliasFile);
       std::string hashStr = std::to_string(hash);
-      if (mFilenames.find(hashStr) == mFilenames.end())
+      {
+        std::lock_guard<std::mutex> lock(browserFilenamesMutex);
         mFilenames.insert(std::pair<std::string,std::string>(hashStr,parameterAliasFile));
+      }
 
       fg = "#000000";
       bg = "#FFFFFF";
@@ -2880,9 +2909,14 @@ bool Browser::page_producerMappingFile(const SessionManagement::SessionInfo& /*s
     if (!hashStr)
       return false;
 
-    auto fname = mFilenames.find(*hashStr);
-    if (fname == mFilenames.end())
-      return false;
+    std::string filename;
+    {
+      std::lock_guard<std::mutex> lock(browserFilenamesMutex);
+      auto fname = mFilenames.find(*hashStr);
+      if (fname == mFilenames.end())
+        return false;
+      filename = fname->second;
+    }
 
 
     std::ostringstream output;
@@ -2897,13 +2931,13 @@ bool Browser::page_producerMappingFile(const SessionManagement::SessionInfo& /*s
     output << "<A href=\"grid-admin?target=grid-engine&page=configuration\">Configuration</A> / ";
     output << "<A href=\"grid-admin?target=grid-engine&page=producerMappingFiles\">Producer mapping files</A> / ";
     output << "<HR>\n";
-    output << "<H2>" << esc(fname->second) << "</H2>\n";
+    output << "<H2>" << esc(filename) << "</H2>\n";
     output << "<HR>\n";
 
     output << "<PRE style=\"background-color: #F0F0F0;\">\n";
 
     output << "\n";
-    includeFile(output,fname->second.c_str());
+    includeFile(output,filename.c_str());
     output << "\n";
 
     output << "</PRE>\n";
@@ -3001,8 +3035,10 @@ bool Browser::page_producerMappingFiles(const SessionManagement::SessionInfo& /*
     {
       const std::size_t hash = Fmi::hash(producerMappingFile);
       std::string hashStr = std::to_string(hash);
-      if (mFilenames.find(hashStr) == mFilenames.end())
+      {
+        std::lock_guard<std::mutex> lock(browserFilenamesMutex);
         mFilenames.insert(std::pair<std::string,std::string>(hashStr,producerMappingFile));
+      }
 
       fg = "#000000";
       bg = "#FFFFFF";
@@ -3044,13 +3080,18 @@ bool Browser::page_parameterMappingFile(const SessionManagement::SessionInfo& /*
     if (!hashStr)
       return false;
 
-    auto fname = mFilenames.find(*hashStr);
-    if (fname == mFilenames.end())
-      return false;
+    std::string filename;
+    {
+      std::lock_guard<std::mutex> lock(browserFilenamesMutex);
+      auto fname = mFilenames.find(*hashStr);
+      if (fname == mFilenames.end())
+        return false;
+      filename = fname->second;
+    }
 
 
     std::vector<std::vector<std::string>> records;
-    readCsvFile(fname->second.c_str(),records);
+    readCsvFile(filename.c_str(),records);
 
     output << "<HTML>\n";
     output << "<BODY style=\"font-size:12;\">\n";
@@ -3062,7 +3103,7 @@ bool Browser::page_parameterMappingFile(const SessionManagement::SessionInfo& /*
     output << "<A href=\"grid-admin?target=grid-engine&page=configuration\">Configuration</A> / ";
     output << "<A href=\"grid-admin?target=grid-engine&page=parameterMappingFiles\">Parameter mapping files</A> / ";
     output << "<HR>\n";
-    output << "<H2>"<< esc(fname->second) << "</H2>\n";
+    output << "<H2>"<< esc(filename) << "</H2>\n";
     output << "<HR>\n";
 
     output << "<TABLE border=\"1\" width=\"100%\" style=\"font-size:12;\">\n";
@@ -3225,8 +3266,10 @@ bool Browser::page_parameterMappingFiles(const SessionManagement::SessionInfo& /
     {
       const std::size_t hash = Fmi::hash(parameterMappingFile);
       std::string hashStr = std::to_string(hash);
-      if (mFilenames.find(hashStr) == mFilenames.end())
+      {
+        std::lock_guard<std::mutex> lock(browserFilenamesMutex);
         mFilenames.insert(std::pair<std::string,std::string>(hashStr,parameterMappingFile));
+      }
 
       fg = "#000000";
       bg = "#FFFFFF";
